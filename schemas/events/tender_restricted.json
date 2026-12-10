@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:llm-ingestion:event:TenderRestricted",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "tender_id"
+  ],
+  "properties": {
+    "tender_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "chain_seq": {
+      "type": "integer"
+    }
+  },
+  "description": "Recorded and acknowledged; promotion is driven by R&G's C-I7 call. OQ-28."
+}

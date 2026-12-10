@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:llm-ingestion:event:TenderDocumentRoleCorrected",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "document_version_id",
+    "document_role",
+    "role_version"
+  ],
+  "properties": {
+    "document_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "document_role": {
+      "type": "string"
+    },
+    "role_version": {
+      "type": "integer"
+    }
+  },
+  "description": "Apply by role_version."
+}

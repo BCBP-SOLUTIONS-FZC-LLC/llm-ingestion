@@ -1,0 +1,70 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:llm-ingestion:event:DocumentVisibilityChanged",
+  "title": "DocumentVisibilityChanged",
+  "description": "Visibility step commit (LLD 6.4/11.3); replaces R&G C-I6 once R&G's consumer ships. At least once, unordered; a consumer's epoch bump is idempotent per envelope id. DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "tenant_id",
+    "collection_id",
+    "document_id",
+    "document_version_id",
+    "is_current",
+    "reason",
+    "changed_at"
+  ],
+  "properties": {
+    "tenant_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "tender_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Absent for a tenant-level version"
+    },
+    "document_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "document_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "collection_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "index_generation": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "document_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "is_current": {
+      "type": "boolean",
+      "description": "State after the change"
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "hidden",
+        "shown",
+        "superseded",
+        "revived",
+        "role_corrected"
+      ]
+    },
+    "role_version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "changed_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}
