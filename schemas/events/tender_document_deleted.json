@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:llm-ingestion:event:TenderDocumentDeleted",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "document_version_id"
+  ],
+  "properties": {
+    "document_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "deleted_reason": {
+      "type": "string"
+    }
+  },
+  "description": "Tombstone then visibility step."
+}

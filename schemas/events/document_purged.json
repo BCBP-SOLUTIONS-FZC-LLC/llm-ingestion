@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:llm-ingestion:event:DocumentPurged",
+  "title": "DocumentPurged",
+  "description": "S-08 after the erase is verified; one per collection the version was in; none for a version that never had a collection. R&G deduplicates on the envelope id, not a payload field. DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "tenant_id",
+    "document_id",
+    "document_version",
+    "collection_id",
+    "document_version_id"
+  ],
+  "properties": {
+    "tenant_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "tender_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Absent for a tenant-level version"
+    },
+    "document_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "document_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "document_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Integer version number; R&G reads it"
+    },
+    "collection_id": {
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}

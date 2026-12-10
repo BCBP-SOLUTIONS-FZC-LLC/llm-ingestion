@@ -1,0 +1,89 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:llm-ingestion:event:TenderDocumentVersionReceived",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "tenant_id",
+    "document_id",
+    "document_version_id",
+    "version_number",
+    "object_key",
+    "object_version_id",
+    "wrapped_data_key",
+    "data_key_version",
+    "size_bytes",
+    "sha256",
+    "is_replacement"
+  ],
+  "properties": {
+    "tenant_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "tender_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "document_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "document_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "version_number": {
+      "type": "integer"
+    },
+    "object_key": {
+      "type": "string"
+    },
+    "object_version_id": {
+      "type": "string"
+    },
+    "wrapped_data_key": {
+      "type": "string"
+    },
+    "data_key_version": {
+      "type": "string"
+    },
+    "media_type": {
+      "type": "string"
+    },
+    "extension": {
+      "type": "string"
+    },
+    "size_bytes": {
+      "type": "integer",
+      "description": "Plaintext size"
+    },
+    "sha256": {
+      "type": "string",
+      "description": "Plaintext hash"
+    },
+    "claimed_role": {
+      "type": "string"
+    },
+    "role_confidence": {
+      "type": "number"
+    },
+    "role_set_by_person": {
+      "type": "boolean"
+    },
+    "role_version": {
+      "type": "integer"
+    },
+    "tender_restricted": {
+      "type": "boolean"
+    },
+    "duplicate_of_version_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "is_replacement": {
+      "type": "boolean"
+    }
+  },
+  "description": "Tender LLD v0.17 6.2.2.1. OQ-8: Tender HLD v0.15 says no key is carried."
+}

@@ -1,0 +1,488 @@
+openapi: "3.1.0"
+info:
+  title: "LLM Ingestion Service internal API"
+  version: "0.0.1-draft"
+  description: "DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build. Internal routes only; mesh mTLS plus x-tenant-id. Caller identity per route is open (OQ-16). Unknown id is 404 for absent and not-this-tenant's."
+paths:
+  "/internal/reindex/{document_version_id}":
+    post:
+      operationId: "I1_reindex"
+      summary: "I-1 Retry a quarantined version (Tender path, Tender LLD 13107)"
+      parameters:
+        - name: "x-tenant-id"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "document_version_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        202:
+          description: "Accepted; empty body (OQ-6)"
+        400:
+          description: "VALIDATION_FAILED"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
+        401:
+          description: "UNAUTHORIZED"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
+        404:
+          description: "NOT_FOUND"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
+        409:
+          description: "VERSION_NOT_QUARANTINED, REINDEX_IN_PROGRESS or DOCUMENT_DELETED. Tender reads any 409 as success on a takeover (Tender LLD 11237): put to Tender, OQ-6"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
+        503:
+          description: "DEPENDENCY_UNAVAILABLE"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
+  "/api/v1/internal/documents/{document_version_id}":
+    get:
+      operationId: "I2_status"
+      summary: "I-2 One version's status"
+      parameters:
+        - name: "x-tenant-id"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "document_version_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        200:
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/VersionStatus"
+        401:
+          description: "UNAUTHORIZED"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
+        404:
+          description: "NOT_FOUND"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
+  "/api/v1/internal/documents":
+    get:
+      operationId: "I3_listByState"
+      summary: "I-3 Versions by state, for Tender's recovery (Tender LLD 14179)"
+      parameters:
+        - name: "x-tenant-id"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "state"
+          in: "query"
+          schema:
+            type: "array"
+            items:
+              "$ref": "#/components/schemas/VersionStatus/properties/state"
+        - name: "updated_after"
+          in: "query"
+          schema:
+            type: "string"
+            format: "date-time"
+        - name: "cursor"
+          in: "query"
+          schema:
+            type: "string"
+        - name: "limit"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        200:
+          description: "Ordered by (updated_at, document_version_id) ascending"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                properties:
+                  items:
+                    type: "array"
+                    items:
+                      "$ref": "#/components/schemas/VersionStatus"
+                  next_cursor:
+                    type:
+                      - "string"
+                      - "null"
+        400:
+          description: "VALIDATION_FAILED"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
+        401:
+          description: "UNAUTHORIZED"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
+  "/api/v1/internal/collections/{collection_id}/status":
+    get:
+      operationId: "I4_collectionStatus"
+      summary: "I-4 Counts of versions by state (no named caller yet; may be dropped)"
+      parameters:
+        - name: "x-tenant-id"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "collection_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        200:
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                properties:
+                  collection_id:
+                    type: "string"
+                    format: "uuid"
+                  counts:
+                    type: "object"
+                    additionalProperties:
+                      type: "integer"
+        404:
+          description: "NOT_FOUND"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
+  "/api/v1/internal/quarantine":
+    get:
+      operationId: "I5_quarantineList"
+      summary: "I-5 Quarantined versions, newest first (no named caller yet; may be dropped)"
+      parameters:
+        - name: "x-tenant-id"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "collection_id"
+          in: "query"
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "cursor"
+          in: "query"
+          schema:
+            type: "string"
+        - name: "limit"
+          in: "query"
+          schema:
+            type: "integer"
+            minimum: 1
+            maximum: 500
+            default: 100
+      responses:
+        200:
+          description: "OK"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                properties:
+                  items:
+                    type: "array"
+                    items:
+                      "$ref": "#/components/schemas/QuarantineItem"
+                  next_cursor:
+                    type:
+                      - "string"
+                      - "null"
+  "/api/v1/internal/promotions":
+    post:
+      operationId: "I6_promotionCopy"
+      summary: "I-6 C-I7 accept a promotion copy (proposed; promotion in or out of launch is open, D-7)"
+      parameters:
+        - name: "x-tenant-id"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/PromotionRequest"
+      responses:
+        202:
+          description: "Accepted"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/PromotionAccepted"
+        200:
+          description: "Repeat of an accepted migration_id"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/PromotionAccepted"
+        409:
+          description: "MIGRATION_CONFLICT"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
+  "/api/v1/internal/promotions/{migration_id}/source-delete":
+    post:
+      operationId: "I7_sourceDelete"
+      summary: "I-7 C-I10 delete the source tender's points after cutover"
+      parameters:
+        - name: "x-tenant-id"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "migration_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        202:
+          description: "Always accepted; safe to repeat. Response body not yet specified (G7 of the enterprise review)"
+        404:
+          description: "NOT_FOUND"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
+  "/api/v1/internal/promotions/{migration_id}":
+    get:
+      operationId: "I8_promotionState"
+      summary: "I-8 Promotion job state"
+      parameters:
+        - name: "x-tenant-id"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "migration_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        200:
+          description: "Job state; enum not yet specified (job states are in LLD 10.3)"
+          content:
+            "application/json":
+              schema:
+                type: "object"
+                properties:
+                  migration_id:
+                    type: "string"
+                    format: "uuid"
+                  state:
+                    type: "string"
+        404:
+          description: "NOT_FOUND"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
+  "/healthz":
+    get:
+      operationId: "I9_healthz"
+      summary: "I-9 liveness"
+      responses:
+        200:
+          description: "OK"
+  "/readyz":
+    get:
+      operationId: "I9_readyz"
+      summary: "I-9 readiness: database, Qdrant, queue, key service"
+      responses:
+        200:
+          description: "Ready"
+        503:
+          description: "DEPENDENCY_UNAVAILABLE"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Problem"
+components:
+  schemas:
+    Problem:
+      type: "object"
+      required:
+        - "title"
+        - "status"
+        - "errorCode"
+      properties:
+        type:
+          type: "string"
+        title:
+          type: "string"
+        status:
+          type: "integer"
+        detail:
+          type: "string"
+        errorCode:
+          type: "string"
+    VersionStatus:
+      type: "object"
+      required:
+        - "document_version_id"
+        - "state"
+      properties:
+        document_version_id:
+          type: "string"
+          format: "uuid"
+        state:
+          type: "string"
+          enum:
+            - "received"
+            - "parsing"
+            - "indexed"
+            - "quarantined"
+            - "superseded"
+            - "purged"
+        hold_reason:
+          type:
+            - "string"
+            - "null"
+        held_since:
+          type:
+            - "string"
+            - "null"
+          format: "date-time"
+        failure_count:
+          type: "integer"
+        last_quarantine:
+          type: "object"
+          properties:
+            reason:
+              type:
+                - "string"
+                - "null"
+            stage:
+              type:
+                - "string"
+                - "null"
+            cause:
+              type:
+                - "string"
+                - "null"
+        collection_id:
+          type:
+            - "string"
+            - "null"
+          format: "uuid"
+        index_generation:
+          type:
+            - "integer"
+            - "null"
+        role_version:
+          type: "integer"
+        is_current:
+          type: "boolean"
+        pages_needs_review:
+          type: "integer"
+    QuarantineItem:
+      type: "object"
+      properties:
+        document_version_id:
+          type: "string"
+          format: "uuid"
+        reason:
+          type: "string"
+        class:
+          type: "string"
+        stage_failed:
+          type: "string"
+        cause:
+          type: "string"
+        failure_count:
+          type: "integer"
+        created_at:
+          type: "string"
+          format: "date-time"
+    PromotionRequest:
+      type: "object"
+      required:
+        - "migration_id"
+        - "tenant_id"
+        - "tender_id"
+        - "source_collection_id"
+        - "target_collection_id"
+        - "target_index_generation"
+      properties:
+        migration_id:
+          type: "string"
+          format: "uuid"
+        tenant_id:
+          type: "string"
+          format: "uuid"
+        tender_id:
+          type: "string"
+          format: "uuid"
+        source_collection_id:
+          type: "string"
+          format: "uuid"
+        target_collection_id:
+          type: "string"
+          format: "uuid"
+        target_index_generation:
+          type: "integer"
+          minimum: 1
+          maximum: 2147483647
+    PromotionAccepted:
+      type: "object"
+      properties:
+        migration_id:
+          type: "string"
+          format: "uuid"
+        status:
+          type: "string"
+          enum:
+            - "accepted"

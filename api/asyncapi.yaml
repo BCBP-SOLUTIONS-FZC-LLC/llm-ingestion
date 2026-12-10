@@ -1,0 +1,663 @@
+asyncapi: "3.0.0"
+info:
+  title: "LLM Ingestion Service events"
+  version: "0.0.1-draft"
+  description: "DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build. Governance: AsyncAPI is the source of truth, schemas derive from it, additionalProperties true, registry BACKWARD, breaking change gets a V<N> suffix (LLD 11.6)."
+channels:
+  llmDocumentEvents:
+    address: "llm.document.events"
+    description: "Topic Ingestion publishes to. Consumers: llm-document-tender-q (Tender), llm-document-rag-q (R&G); Audit queue open (OQ-2)."
+    messages:
+      DocumentReceived:
+        "$ref": "#/components/messages/DocumentReceived"
+      DocumentIndexed:
+        "$ref": "#/components/messages/DocumentIndexed"
+      DocumentQuarantined:
+        "$ref": "#/components/messages/DocumentQuarantined"
+      DocumentSuperseded:
+        "$ref": "#/components/messages/DocumentSuperseded"
+      DocumentVisibilityChanged:
+        "$ref": "#/components/messages/DocumentVisibilityChanged"
+      DocumentPurged:
+        "$ref": "#/components/messages/DocumentPurged"
+  tenderLlmIngestionQ:
+    address: "tender-llm-ingestion-q"
+    description: "Queue on topic tender.events (Tender LLD line 8475). LLM HLD says tender-llm-ingest-q: HLD change owed. Dead-letter queue: tender-llm-ingestion-q-dlq."
+    messages:
+      TenderDocumentVersionReceived:
+        "$ref": "#/components/messages/TenderDocumentVersionReceived"
+      TenderDocumentClassified:
+        "$ref": "#/components/messages/TenderDocumentClassified"
+      TenderDocumentRoleCorrected:
+        "$ref": "#/components/messages/TenderDocumentRoleCorrected"
+      TenderDocumentDeleted:
+        "$ref": "#/components/messages/TenderDocumentDeleted"
+      TenderDocumentRestored:
+        "$ref": "#/components/messages/TenderDocumentRestored"
+      TenderDocumentPurged:
+        "$ref": "#/components/messages/TenderDocumentPurged"
+      TenderRestricted:
+        "$ref": "#/components/messages/TenderRestricted"
+      TenderPurged:
+        "$ref": "#/components/messages/TenderPurged"
+  tenantPurgeQ:
+    address: "TBD"
+    description: "Ingestion's queue on iam.membership.events. Name open (OQ-2); IAM convention would give membership-ingestion-q."
+    messages:
+      TenantMembershipsPurged:
+        "$ref": "#/components/messages/TenantMembershipsPurged"
+operations:
+  sendDocumentReceived:
+    action: "send"
+    channel:
+      "$ref": "#/channels/llmDocumentEvents"
+    messages:
+      - "$ref": "#/channels/llmDocumentEvents/messages/DocumentReceived"
+  sendDocumentIndexed:
+    action: "send"
+    channel:
+      "$ref": "#/channels/llmDocumentEvents"
+    messages:
+      - "$ref": "#/channels/llmDocumentEvents/messages/DocumentIndexed"
+  sendDocumentQuarantined:
+    action: "send"
+    channel:
+      "$ref": "#/channels/llmDocumentEvents"
+    messages:
+      - "$ref": "#/channels/llmDocumentEvents/messages/DocumentQuarantined"
+  sendDocumentSuperseded:
+    action: "send"
+    channel:
+      "$ref": "#/channels/llmDocumentEvents"
+    messages:
+      - "$ref": "#/channels/llmDocumentEvents/messages/DocumentSuperseded"
+  sendDocumentVisibilityChanged:
+    action: "send"
+    channel:
+      "$ref": "#/channels/llmDocumentEvents"
+    messages:
+      - "$ref": "#/channels/llmDocumentEvents/messages/DocumentVisibilityChanged"
+  sendDocumentPurged:
+    action: "send"
+    channel:
+      "$ref": "#/channels/llmDocumentEvents"
+    messages:
+      - "$ref": "#/channels/llmDocumentEvents/messages/DocumentPurged"
+  receiveTenderDocumentVersionReceived:
+    action: "receive"
+    channel:
+      "$ref": "#/channels/tenderLlmIngestionQ"
+    messages:
+      - "$ref": "#/channels/tenderLlmIngestionQ/messages/TenderDocumentVersionReceived"
+  receiveTenderDocumentClassified:
+    action: "receive"
+    channel:
+      "$ref": "#/channels/tenderLlmIngestionQ"
+    messages:
+      - "$ref": "#/channels/tenderLlmIngestionQ/messages/TenderDocumentClassified"
+  receiveTenderDocumentRoleCorrected:
+    action: "receive"
+    channel:
+      "$ref": "#/channels/tenderLlmIngestionQ"
+    messages:
+      - "$ref": "#/channels/tenderLlmIngestionQ/messages/TenderDocumentRoleCorrected"
+  receiveTenderDocumentDeleted:
+    action: "receive"
+    channel:
+      "$ref": "#/channels/tenderLlmIngestionQ"
+    messages:
+      - "$ref": "#/channels/tenderLlmIngestionQ/messages/TenderDocumentDeleted"
+  receiveTenderDocumentRestored:
+    action: "receive"
+    channel:
+      "$ref": "#/channels/tenderLlmIngestionQ"
+    messages:
+      - "$ref": "#/channels/tenderLlmIngestionQ/messages/TenderDocumentRestored"
+  receiveTenderDocumentPurged:
+    action: "receive"
+    channel:
+      "$ref": "#/channels/tenderLlmIngestionQ"
+    messages:
+      - "$ref": "#/channels/tenderLlmIngestionQ/messages/TenderDocumentPurged"
+  receiveTenderRestricted:
+    action: "receive"
+    channel:
+      "$ref": "#/channels/tenderLlmIngestionQ"
+    messages:
+      - "$ref": "#/channels/tenderLlmIngestionQ/messages/TenderRestricted"
+  receiveTenderPurged:
+    action: "receive"
+    channel:
+      "$ref": "#/channels/tenderLlmIngestionQ"
+    messages:
+      - "$ref": "#/channels/tenderLlmIngestionQ/messages/TenderPurged"
+  receiveTenantMembershipsPurged:
+    action: "receive"
+    channel:
+      "$ref": "#/channels/tenantPurgeQ"
+    messages:
+      - "$ref": "#/channels/tenantPurgeQ/messages/TenantMembershipsPurged"
+components:
+  messageTraits:
+    envelope:
+      headers:
+        type: "object"
+        description: "Platform Envelope[T] (LLD 11.2): id (UUID v7, idempotency key), type, source=llm-ingestion-service, subject=document_version_id, time, tenant_id, trace_id, correlation_id, specversion=1, dataschema. Ordering key: document_version_id."
+  messages:
+    DocumentReceived:
+      name: "DocumentReceived"
+      title: "DocumentReceived"
+      summary: "Placement stored"
+      payload:
+        "$ref": "#/components/schemas/DocumentReceived"
+      traits:
+        - "$ref": "#/components/messageTraits/envelope"
+      x-lifecycle:
+        status: "active"
+    DocumentIndexed:
+      name: "DocumentIndexed"
+      title: "DocumentIndexed"
+      summary: "Searchable"
+      payload:
+        "$ref": "#/components/schemas/DocumentIndexed"
+      traits:
+        - "$ref": "#/components/messageTraits/envelope"
+      x-lifecycle:
+        status: "active"
+    DocumentQuarantined:
+      name: "DocumentQuarantined"
+      title: "DocumentQuarantined"
+      summary: "Quarantined"
+      payload:
+        "$ref": "#/components/schemas/DocumentQuarantined"
+      traits:
+        - "$ref": "#/components/messageTraits/envelope"
+      x-lifecycle:
+        status: "active"
+    DocumentSuperseded:
+      name: "DocumentSuperseded"
+      title: "DocumentSuperseded"
+      summary: "Superseded by a higher version"
+      payload:
+        "$ref": "#/components/schemas/DocumentSuperseded"
+      traits:
+        - "$ref": "#/components/messageTraits/envelope"
+      x-lifecycle:
+        status: "active"
+    DocumentVisibilityChanged:
+      name: "DocumentVisibilityChanged"
+      title: "DocumentVisibilityChanged"
+      summary: "A version was hidden or shown"
+      payload:
+        "$ref": "#/components/schemas/DocumentVisibilityChanged"
+      traits:
+        - "$ref": "#/components/messageTraits/envelope"
+      x-lifecycle:
+        status: "active"
+    DocumentPurged:
+      name: "DocumentPurged"
+      title: "DocumentPurged"
+      summary: "Erase verified"
+      payload:
+        "$ref": "#/components/schemas/DocumentPurged"
+      traits:
+        - "$ref": "#/components/messageTraits/envelope"
+      x-lifecycle:
+        status: "active"
+    TenderDocumentVersionReceived:
+      name: "TenderDocumentVersionReceived"
+      title: "TenderDocumentVersionReceived"
+      summary: "Tender LLD v0.17 6.2.2.1. OQ-8: Tender HLD v0.15 says no key is carried."
+      payload:
+        "$ref": "#/components/schemas/TenderDocumentVersionReceived"
+      x-lifecycle:
+        status: "active"
+    TenderDocumentClassified:
+      name: "TenderDocumentClassified"
+      title: "TenderDocumentClassified"
+      summary: "Apply by role_version."
+      payload:
+        "$ref": "#/components/schemas/TenderDocumentClassified"
+      x-lifecycle:
+        status: "active"
+    TenderDocumentRoleCorrected:
+      name: "TenderDocumentRoleCorrected"
+      title: "TenderDocumentRoleCorrected"
+      summary: "Apply by role_version."
+      payload:
+        "$ref": "#/components/schemas/TenderDocumentRoleCorrected"
+      x-lifecycle:
+        status: "active"
+    TenderDocumentDeleted:
+      name: "TenderDocumentDeleted"
+      title: "TenderDocumentDeleted"
+      summary: "Tombstone then visibility step."
+      payload:
+        "$ref": "#/components/schemas/TenderDocumentDeleted"
+      x-lifecycle:
+        status: "active"
+    TenderDocumentRestored:
+      name: "TenderDocumentRestored"
+      title: "TenderDocumentRestored"
+      summary: "Tombstone then visibility step."
+      payload:
+        "$ref": "#/components/schemas/TenderDocumentRestored"
+      x-lifecycle:
+        status: "active"
+    TenderDocumentPurged:
+      name: "TenderDocumentPurged"
+      title: "TenderDocumentPurged"
+      summary: "Erase one version."
+      payload:
+        "$ref": "#/components/schemas/TenderDocumentPurged"
+      x-lifecycle:
+        status: "active"
+    TenderRestricted:
+      name: "TenderRestricted"
+      title: "TenderRestricted"
+      summary: "Recorded and acknowledged; promotion is driven by R&G's C-I7 call. OQ-28."
+      payload:
+        "$ref": "#/components/schemas/TenderRestricted"
+      x-lifecycle:
+        status: "active"
+    TenderPurged:
+      name: "TenderPurged"
+      title: "TenderPurged"
+      summary: "Erase the whole tender."
+      payload:
+        "$ref": "#/components/schemas/TenderPurged"
+      x-lifecycle:
+        status: "active"
+    TenantMembershipsPurged:
+      name: "TenantMembershipsPurged"
+      title: "TenantMembershipsPurged"
+      summary: "IAM api/asyncapi.yaml: tenant_id required, actor_id optional, additionalProperties true."
+      payload:
+        "$ref": "#/components/schemas/TenantMembershipsPurged"
+      x-lifecycle:
+        status: "active"
+  schemas:
+    TenderDocumentVersionReceived:
+      type: "object"
+      additionalProperties: true
+      required:
+        - "tenant_id"
+        - "document_id"
+        - "document_version_id"
+        - "version_number"
+        - "object_key"
+        - "object_version_id"
+        - "wrapped_data_key"
+        - "data_key_version"
+        - "size_bytes"
+        - "sha256"
+        - "is_replacement"
+      properties:
+        tenant_id:
+          type: "string"
+          format: "uuid"
+        tender_id:
+          type: "string"
+          format: "uuid"
+        document_id:
+          type: "string"
+          format: "uuid"
+        document_version_id:
+          type: "string"
+          format: "uuid"
+        version_number:
+          type: "integer"
+        object_key:
+          type: "string"
+        object_version_id:
+          type: "string"
+        wrapped_data_key:
+          type: "string"
+        data_key_version:
+          type: "string"
+        media_type:
+          type: "string"
+        extension:
+          type: "string"
+        size_bytes:
+          type: "integer"
+          description: "Plaintext size"
+        sha256:
+          type: "string"
+          description: "Plaintext hash"
+        claimed_role:
+          type: "string"
+        role_confidence:
+          type: "number"
+        role_set_by_person:
+          type: "boolean"
+        role_version:
+          type: "integer"
+        tender_restricted:
+          type: "boolean"
+        duplicate_of_version_id:
+          type: "string"
+          format: "uuid"
+        is_replacement:
+          type: "boolean"
+      description: "Tender LLD v0.17 6.2.2.1. OQ-8: Tender HLD v0.15 says no key is carried."
+    TenderDocumentClassified:
+      type: "object"
+      additionalProperties: true
+      required:
+        - "document_version_id"
+        - "document_role"
+        - "role_version"
+      properties:
+        document_version_id:
+          type: "string"
+          format: "uuid"
+        document_role:
+          type: "string"
+        role_version:
+          type: "integer"
+        role_source:
+          type: "string"
+      description: "Apply by role_version."
+    TenderDocumentRoleCorrected:
+      type: "object"
+      additionalProperties: true
+      required:
+        - "document_version_id"
+        - "document_role"
+        - "role_version"
+      properties:
+        document_version_id:
+          type: "string"
+          format: "uuid"
+        document_role:
+          type: "string"
+        role_version:
+          type: "integer"
+      description: "Apply by role_version."
+    TenderDocumentDeleted:
+      type: "object"
+      additionalProperties: true
+      required:
+        - "document_version_id"
+      properties:
+        document_version_id:
+          type: "string"
+          format: "uuid"
+        deleted_reason:
+          type: "string"
+      description: "Tombstone then visibility step."
+    TenderDocumentRestored:
+      type: "object"
+      additionalProperties: true
+      required:
+        - "document_version_id"
+      properties:
+        document_version_id:
+          type: "string"
+          format: "uuid"
+      description: "Tombstone then visibility step."
+    TenderDocumentPurged:
+      type: "object"
+      additionalProperties: true
+      required:
+        - "document_version_id"
+      properties:
+        document_version_id:
+          type: "string"
+          format: "uuid"
+        document_id:
+          type: "string"
+          format: "uuid"
+        version_number:
+          type: "integer"
+        tender_id:
+          type: "string"
+          format: "uuid"
+      description: "Erase one version."
+    TenderRestricted:
+      type: "object"
+      additionalProperties: true
+      required:
+        - "tender_id"
+      properties:
+        tender_id:
+          type: "string"
+          format: "uuid"
+        chain_seq:
+          type: "integer"
+      description: "Recorded and acknowledged; promotion is driven by R&G's C-I7 call. OQ-28."
+    TenderPurged:
+      type: "object"
+      additionalProperties: true
+      required:
+        - "tender_id"
+      properties:
+        tender_id:
+          type: "string"
+          format: "uuid"
+      description: "Erase the whole tender."
+    TenantMembershipsPurged:
+      type: "object"
+      additionalProperties: true
+      required:
+        - "tenant_id"
+      properties:
+        tenant_id:
+          type: "string"
+          format: "uuid"
+        actor_id:
+          type: "string"
+          format: "uuid"
+      description: "IAM api/asyncapi.yaml: tenant_id required, actor_id optional, additionalProperties true."
+    DocumentReceived:
+      title: "DocumentReceived"
+      description: "Placement stored once after C-I1 answered (LLD 11.3, P-1). DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
+      type: "object"
+      additionalProperties: true
+      required:
+        - "tenant_id"
+        - "document_id"
+        - "document_version_id"
+        - "version_number"
+        - "collection_id"
+      properties:
+        tenant_id:
+          type: "string"
+          format: "uuid"
+        tender_id:
+          type: "string"
+          format: "uuid"
+          description: "Absent for a tenant-level version"
+        document_id:
+          type: "string"
+          format: "uuid"
+        document_version_id:
+          type: "string"
+          format: "uuid"
+        version_number:
+          type: "integer"
+          minimum: 1
+        collection_id:
+          type: "string"
+          format: "uuid"
+    DocumentIndexed:
+      title: "DocumentIndexed"
+      description: "Version is visible and its collection is active (LLD 7.7 step 11). Sent again after an in-place role correction with the new role_version. DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
+      type: "object"
+      additionalProperties: true
+      required:
+        - "tenant_id"
+        - "document_id"
+        - "document_version_id"
+        - "collection_id"
+        - "role_version"
+        - "chunk_count"
+      properties:
+        tenant_id:
+          type: "string"
+          format: "uuid"
+        tender_id:
+          type: "string"
+          format: "uuid"
+          description: "Absent for a tenant-level version"
+        document_id:
+          type: "string"
+          format: "uuid"
+        document_version_id:
+          type: "string"
+          format: "uuid"
+        collection_id:
+          type: "string"
+          format: "uuid"
+        role_version:
+          type: "integer"
+          minimum: 0
+        chunk_count:
+          type: "integer"
+          minimum: 1
+    DocumentQuarantined:
+      title: "DocumentQuarantined"
+      description: "S-03, S-05. OQ-26: cause and remediation not yet carried. DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
+      type: "object"
+      additionalProperties: true
+      required:
+        - "tenant_id"
+        - "document_id"
+        - "document_version_id"
+        - "reason"
+        - "failure_count"
+      properties:
+        tenant_id:
+          type: "string"
+          format: "uuid"
+        tender_id:
+          type: "string"
+          format: "uuid"
+          description: "Absent for a tenant-level version"
+        document_id:
+          type: "string"
+          format: "uuid"
+        document_version_id:
+          type: "string"
+          format: "uuid"
+        reason:
+          type: "string"
+          description: "Closed registry, LLD 22.2"
+        stage:
+          type: "string"
+        failure_count:
+          type: "integer"
+          minimum: 1
+    DocumentSuperseded:
+      title: "DocumentSuperseded"
+      description: "S-07, one per version moved. DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
+      type: "object"
+      additionalProperties: true
+      required:
+        - "tenant_id"
+        - "document_id"
+        - "document_version_id"
+        - "successor_version_id"
+      properties:
+        tenant_id:
+          type: "string"
+          format: "uuid"
+        tender_id:
+          type: "string"
+          format: "uuid"
+          description: "Absent for a tenant-level version"
+        document_id:
+          type: "string"
+          format: "uuid"
+        document_version_id:
+          type: "string"
+          format: "uuid"
+        successor_version_id:
+          type: "string"
+          format: "uuid"
+    DocumentVisibilityChanged:
+      title: "DocumentVisibilityChanged"
+      description: "Visibility step commit (LLD 6.4/11.3); replaces R&G C-I6 once R&G's consumer ships. At least once, unordered; a consumer's epoch bump is idempotent per envelope id. DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
+      type: "object"
+      additionalProperties: true
+      required:
+        - "tenant_id"
+        - "collection_id"
+        - "document_id"
+        - "document_version_id"
+        - "is_current"
+        - "reason"
+        - "changed_at"
+      properties:
+        tenant_id:
+          type: "string"
+          format: "uuid"
+        tender_id:
+          type: "string"
+          format: "uuid"
+          description: "Absent for a tenant-level version"
+        document_id:
+          type: "string"
+          format: "uuid"
+        document_version_id:
+          type: "string"
+          format: "uuid"
+        collection_id:
+          type: "string"
+          format: "uuid"
+        index_generation:
+          type: "integer"
+          minimum: 1
+        document_version:
+          type: "integer"
+          minimum: 1
+        is_current:
+          type: "boolean"
+          description: "State after the change"
+        reason:
+          type: "string"
+          enum:
+            - "hidden"
+            - "shown"
+            - "superseded"
+            - "revived"
+            - "role_corrected"
+        role_version:
+          type: "integer"
+          minimum: 0
+        changed_at:
+          type: "string"
+          format: "date-time"
+    DocumentPurged:
+      title: "DocumentPurged"
+      description: "S-08 after the erase is verified; one per collection the version was in; none for a version that never had a collection. R&G deduplicates on the envelope id, not a payload field. DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
+      type: "object"
+      additionalProperties: true
+      required:
+        - "tenant_id"
+        - "document_id"
+        - "document_version"
+        - "collection_id"
+        - "document_version_id"
+      properties:
+        tenant_id:
+          type: "string"
+          format: "uuid"
+        tender_id:
+          type: "string"
+          format: "uuid"
+          description: "Absent for a tenant-level version"
+        document_id:
+          type: "string"
+          format: "uuid"
+        document_version_id:
+          type: "string"
+          format: "uuid"
+        document_version:
+          type: "integer"
+          minimum: 1
+          description: "Integer version number; R&G reads it"
+        collection_id:
+          type: "string"
+          format: "uuid"

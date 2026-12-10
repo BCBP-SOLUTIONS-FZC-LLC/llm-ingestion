@@ -1,0 +1,20 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "urn:llm-ingestion:event:TenantMembershipsPurged",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "tenant_id"
+  ],
+  "properties": {
+    "tenant_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "actor_id": {
+      "type": "string",
+      "format": "uuid"
+    }
+  },
+  "description": "IAM api/asyncapi.yaml: tenant_id required, actor_id optional, additionalProperties true."
+}
