@@ -73,6 +73,9 @@ jobs:
   validate-peers:
     name: Validate / Peers
     uses: ./.github/workflows/validate-peers.yml
+    permissions:
+      contents: read
+      packages: read
     secrets:
       CI_REPO_READ_TOKEN: ${{ secrets.CI_REPO_READ_TOKEN }}
       GO_PRIVATE_TOKEN: ${{ secrets.GO_PRIVATE_TOKEN }}
