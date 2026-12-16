@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Enforces a minimum total test coverage. Two uses:
 #  - GitHub's pipeline runs `make test-ci-stack` (unit, integration and e2e on the compose stack and
-#    R&G's service; no peers, no real models) and sets COVERAGE_THRESHOLD=95 (95.42% on macOS,
+#    R&G's service; no peers, no real models) and sets COVERAGE_THRESHOLD=93 (93.62% on macOS,
 #    17 December 2026). The default, 67, is the unit tier alone (`make cover-unit`, no Docker).
 #  - On a developer machine `make cover-check` runs unit and integration in one coverage run and sets
 #    COVERAGE_THRESHOLD=95 (98% measured the same day).

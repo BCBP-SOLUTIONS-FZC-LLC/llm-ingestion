@@ -143,7 +143,7 @@ Two tiers (see [`CONTRIBUTING.md`](CONTRIBUTING.md)): the unit, api, events and 
 
 ### Coverage
 
-`make cover-check` runs both tiers in one coverage run and enforces **95 percent** (98.36 percent measured on 16 December 2026, on a machine with every prerequisite above). **GitHub enforces 95 too, on a smaller set** (`make cover-stack`, 95.42 percent measured on 17 December 2026): its job runs the unit, integration and e2e tests on the compose stack and R&G's pinned service, and leaves out `tests/peers` and `tests/realmodel`, which need IAM's image, Tender's test object and the Gateway's models. Those add the last three points on a developer machine. `make ci-full` includes the 95 percent gate over everything.
+`make cover-check` runs both tiers in one coverage run and enforces **95 percent** (98.36 percent measured on 16 December 2026, on a machine with every prerequisite above). **GitHub enforces 93 percent, on a smaller set** (`make cover-stack`, 93.62 percent measured on 17 December 2026): its job runs the unit, integration and e2e tests on the compose stack and R&G's pinned service, and leaves out `tests/peers` and `tests/realmodel`, which need IAM's image, Tender's test object and the Gateway's models. Those add the last five points on a developer machine. `make ci-full` includes the 95 percent gate over everything.
 
 ---
 

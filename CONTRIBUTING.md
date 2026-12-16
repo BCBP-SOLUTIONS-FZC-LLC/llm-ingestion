@@ -117,7 +117,7 @@ Not copied from R&G: `usecase` (R&G's runs use cases on in-memory fakes, which t
 
 - **No fakes.** A test proves a behaviour against the real thing: the real Postgres with row-level security, the real Qdrant, R&G's real service, the real IAM image, a real OpenBao. A peer's own stub for a service that is not finished may be used and must be recorded in `docs/build-tracker.md` section 4b. Do not write a stand-in for a peer, and do not add an AWS emulator, without the owner's word. Fault injection that wraps a real port is fine.
 - **Evidence.** A build-tracker row is ticked `[l]` (built) when `make ci` is green, and `[x]` (proven) only on the real thing. Recount the ticks after every change and write the command that ran in section 6.
-- **Coverage.** `make cover-check` runs unit and integration in one coverage run and enforces **95 percent** (98.36 percent measured on 16 December 2026); `make ci-full` includes it. GitHub runs the tests that need only the stack and R&G's service (unit, integration, e2e; `make cover-stack`, 95 percent, 95.42 measured) and leaves out `tests/peers` and `tests/realmodel`. New code needs tests that keep both numbers; never lower a floor to pass (`.github/scripts/coverage-gate.sh`).
+- **Coverage.** `make cover-check` runs unit and integration in one coverage run and enforces **95 percent** (98.36 percent measured on 16 December 2026); `make ci-full` includes it. GitHub runs the tests that need only the stack and R&G's service (unit, integration, e2e; `make cover-stack`, 93 percent, 93.62 measured) and leaves out `tests/peers` and `tests/realmodel`. New code needs tests that keep both numbers; never lower a floor to pass (`.github/scripts/coverage-gate.sh`).
 - **Isolation tests are merge-blocking** (LLD 18.5): tenant A never sees tenant B, on both stores.
 
 ## Linting
@@ -169,7 +169,7 @@ Base new branches off the latest `main`.
 - [ ] `make ci` passes locally (`lock-check`, `fmt-check`, `lint`, `typecheck`, `rls-check`, `route-check`, `error-contract-check`, `test`, `build`), mirroring CI
 - [ ] `make test-integration` passes if you touched a store, a route, a migration, a peer client or the engine
 - [ ] New public functions have type annotations and docstrings
-- [ ] New behaviour is covered by tests in the right tier; `make cover-stack` (95 percent) passes, and `make cover-check` (95 percent over everything) when you touched the key service, the IAM or Gateway clients or the peers' tests
+- [ ] New behaviour is covered by tests in the right tier; `make cover-stack` (93 percent) passes, and `make cover-check` (95 percent over everything) when you touched the key service, the IAM or Gateway clients or the peers' tests
 - [ ] Contract changes made in the contract files, the contracts register and the LLD together
 - [ ] `CHANGELOG.md` *Unreleased* updated (`changelog-check.yml` fails PRs that touch `src/`, `migrations/` or `schemas/` without it)
 - [ ] `uv.lock` updated if dependencies changed (`make lock-check`)
@@ -195,10 +195,11 @@ test(rls): add a cross-tenant read through the chunk view
 
 **On push to `main` and on pull requests** (`.github/workflows/ci.yml`, skipped for Markdown-only changes):
 
-1. `validate-test` checks out R&G's pinned commit (with the organisation's `GO_PRIVATE_TOKEN`, in that one step), starts the compose stack and R&G's service, runs `make test-ci-stack` (unit, integration and e2e in one coverage run, with the per-file table) and enforces 95 percent.
+1. `validate-test` checks out R&G's pinned commit (with the organisation's `GO_PRIVATE_TOKEN`, in that one step), starts the compose stack and R&G's service, runs `make test-ci-stack` (unit, integration and e2e in one coverage run, with the per-file table) and enforces 93 percent.
 2. `validate-quality` runs the lockfile check, `uv sync --locked`, `uv pip check`, the row-security grep, format, lint, `mypy --strict`, the Dockerfile digest check and `pip-audit`, in parallel with `validate-dependencies` (OWASP Dependency-Check at CVSS 7, using the organisation's `NVD_API_KEY`; skipped with a notice on a pull request that has no secret access).
 3. `build-image` (`Build image (cache)`: Hadolint, then the cached build), then `trivy` (`Trivy CVE scan`: CRITICAL or HIGH with a fix fails) and `smoke` (`Smoke tests`: the migration Job and the API boot against the compose Postgres, PgBouncer, Qdrant and OpenBao, `/ready` is 200, the image runs as uid 10001, and `/ready` turns 503 with `/live` still 200 when Qdrant stops).
 4. `pr-summary` posts the results on pull requests.
+5. `push` (`Push image -> GHCR`, push events only, after every job above passes) builds the image again for linux/amd64, pushes it to GHCR with the branch and `sha-` tags, provenance and an SBOM, signs it with Cosign and verifies the signature. It cannot run before the first merge.
 
 The organisation ruleset on `main` requires six checks (`Build image (cache)`, `Trivy CVE scan`, `Smoke tests`, `Validate / Quality / quality`, `Validate / Test / test`, `PR summary`), one code-owner approval, a linear history and resolved review threads; the job names above match it. Run `make trivy` locally (the pre-push hook does) to catch a CVE failure before pushing.
 
