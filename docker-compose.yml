@@ -1,0 +1,74 @@
+# Local real infrastructure for the Ingestion Service (`make stack-up`). Real images only.
+# Sits beside R&G's stack: own project name and own host ports (R&G uses 5535/5536/6335/6336/6381).
+name: ingestion-dev
+
+services:
+  postgres:
+    image: postgres:19-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
+    environment:
+      POSTGRES_USER: ing_admin          # superuser: migrations (DDL) connect as this, direct
+      POSTGRES_PASSWORD: devpassword
+      POSTGRES_DB: llm_corpus
+    ports:
+      - "${ING_PG_PORT:-25435}:5432"
+    volumes:
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ing_admin -d llm_corpus"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Transaction-mode pooler (LLD RLS-3). App DSNs go through it, migration DSNs do not.
+  pgbouncer:
+    image: edoburu/pgbouncer@sha256:8638aa563607256d3c7440437534195f1066a92b68015d89ae9d6b935b444a6d
+    ports:
+      - "${ING_PGBOUNCER_PORT:-25536}:5432"
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ing_app_login
+      DB_PASSWORD: devpassword
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: "100"
+      DEFAULT_POOL_SIZE: "10"
+      AUTH_TYPE: scram-sha-256
+      IGNORE_STARTUP_PARAMETERS: extra_float_digits
+      SERVER_TLS_SSLMODE: disable
+    volumes:
+      - ./deploy/pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  valkey:
+    image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
+    ports:
+      - "${ING_VALKEY_PORT:-26381}:6379"
+
+  # Real OpenBao in dev mode: the key service's transit engine (Tender B1, B6). Dev mode is for this
+  # local test stack only. The test fixture restores Tender's test key and makes a decrypt-only token.
+  openbao:
+    image: openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
+    command: ["server", "-dev"]
+    cap_add: ["IPC_LOCK"]
+    environment:
+      BAO_DEV_ROOT_TOKEN_ID: ing-dev-root
+      BAO_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+    ports:
+      - "${ING_OPENBAO_PORT:-28200}:8200"
+    healthcheck:
+      test: ["CMD", "bao", "status", "-address=http://127.0.0.1:8200"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.3@sha256:688a2aad51c5d5321b475f797ba54d706c712988b80a20d4a56bc70b321f3649
+    # One-node cluster: custom-sharded collections need cluster mode (as in R&G's stack).
+    environment:
+      QDRANT__CLUSTER__ENABLED: "true"
+    command: ["./entrypoint.sh", "--uri", "http://127.0.0.1:6335"]
+    ports:
+      - "${ING_QDRANT_REST_PORT:-26335}:6333"
+      - "${ING_QDRANT_GRPC_PORT:-26336}:6334"

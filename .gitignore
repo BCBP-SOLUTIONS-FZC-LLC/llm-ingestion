@@ -1,34 +1,33 @@
-# If you prefer the allow list template instead of the deny list, see community template:
-# https://github.com/github/gitignore/blob/main/community/Golang/Go.AllowList.gitignore
-#
-# Binaries for programs and plugins
-*.exe
-*.exe~
-*.dll
-*.so
-*.dylib
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+dist/
+build/
 
-# Test binary, built with `go test -c`
-*.test
+# Tool caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
 
-# Code coverage profiles and other test artifacts
-*.out
-coverage.html
-coverage.txt
+# Test and coverage output
+.coverage
 coverage.xml
-*.coverprofile
-profile.cov
+htmlcov/
 
-# Dependency directories (remove the comment below to include it)
-# vendor/
-
-# Go workspace file
-go.work
-go.work.sum
-
-# env file
+# Environment files: never commit secrets
 .env
+.env.*
+!.env-example
 
-# Editor/IDE
-# .idea/
-# .vscode/
+# Local state of `make rg-up` (pid file and log of R&G's service)
+.local/
+
+# R&G's exported checkout and Tender's test object (`make rg-checkout`, `make test-prereqs`)
+.cache/
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store

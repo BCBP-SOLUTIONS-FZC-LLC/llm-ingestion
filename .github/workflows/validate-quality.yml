@@ -1,0 +1,107 @@
+# Reusable workflow: quality gate.
+# uv.lock drift · row-security grep · ruff format · ruff lint · mypy --strict · base image digests ·
+# pip-audit. Called by ci.yml. Does NOT gate coverage (that is validate-test.yml).
+name: Validate / Quality
+
+"on":
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Git ref to check out (leave empty to use the caller ref)'
+        type: string
+        required: false
+        default: ''
+    secrets:
+      # Only secret read here (github.token is the fallback). Callers pass it
+      # explicitly: no `secrets: inherit`, so PR test code never runs with
+      # other secrets in scope.
+      CI_REPO_READ_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+
+jobs:
+  quality:
+    name: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+          token: ${{ secrets.CI_REPO_READ_TOKEN || github.token }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: '0.13.6'
+          python-version: '3.15.2'
+
+      # uv.lock must match pyproject.toml.
+      - name: Lock check
+        run: |
+          if ! make lock-check; then
+            echo "::error file=uv.lock,title=Lock drift::uv.lock is stale for pyproject.toml. Run 'uv lock' and commit the result."
+            exit 1
+          fi
+
+      - name: Install dependencies (uv sync from uv.lock)
+        run: uv sync --locked
+
+      - name: Verify dependency resolution
+        run: uv pip check
+
+      # Workflow files must use literal operators, not HTML entity encodings.
+      - name: Reject HTML-escaped operators in workflow files
+        run: |
+          if grep -REn '&(gt|lt|amp)' .github/workflows/ .github/scripts/; then
+            echo "::error::Workflow or script files contain HTML entities. Use literal operators instead."
+            exit 1
+          fi
+
+      # CI-2: the tenant GUC may only be bound with SET LOCAL / set_config(..., true) inside a
+      # transaction. A session-scoped SET leaks across pooled PgBouncer backends.
+      - name: Reject non-LOCAL SET app.tenant_id (CI-2)
+        run: make rls-check
+
+      # The code, docs/swagger/openapi.yaml and the LLD agree on the routes and the 409 codes.
+      - name: Route and error contract checks
+        run: make route-check error-contract-check
+
+      - name: Format check
+        run: make fmt-check
+
+      - name: Lint
+        run: make lint
+
+      - name: Type check
+        run: make typecheck
+
+      # Floating tags can be silently overwritten upstream, so every FROM must be digest-pinned
+      # ('make pin-base-images' updates them) and .docker-digests must agree with the Dockerfile.
+      - name: Dockerfile base image digest check
+        run: |
+          if grep -E '^FROM [^ @]+:[^ @]+( AS .+)?$' Dockerfile; then
+            echo "::error file=Dockerfile,title=Unpinned base image::Dockerfile FROM lines must use digest-pinned references. Run 'make pin-base-images'."
+            exit 1
+          fi
+          while read -r image digest; do
+            grep -q "${image}@${digest}" Dockerfile || {
+              echo "::error file=.docker-digests,title=Digest mismatch::${image} in .docker-digests does not match the Dockerfile. Run 'make pin-base-images'."
+              exit 1
+            }
+          done < .docker-digests
+          echo "Dockerfile base images are digest-pinned and match .docker-digests."
+
+      - name: Vulnerability check
+        run: |
+          if ! make vuln-check; then
+            echo "::error file=pyproject.toml,title=Vulnerability found::pip-audit detected vulnerabilities. Run 'make vuln-check' locally to view details."
+            exit 1
+          fi

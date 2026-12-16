@@ -2,7 +2,7 @@
 
 | Field | Value |
 | :--- | :--- |
-| Service | Ingestion Service (`llm-ingestion-service`) |
+| Service | Ingestion Service (repository `llm-ingestion`, workers in `llm-ingestion-workers`; D-9) |
 | Owner | Amaan |
 | Status | Working draft. A table for every peer is written: Tender, R&G, IAM, Worker Pool and Platform, Model Gateway, Domain Profile. Nothing is confirmed by a peer yet |
 | Rule | A row is a fact only if it cites the peer's own document with its version and a section or line. Anything else is marked **open**, with an owner. Nothing here rests on chat |
@@ -17,8 +17,10 @@
 | R&G built contract | as checked in | `docs/swagger/swagger.json`, `api/asyncapi.yaml` | internal routes, `DocumentPurged` |
 | HLD | v0.35 branch checkout | `~/Xpert-PMS/LLM/llm-hld/LLM-HLD.md` | queue rows 2051-2062, 2171-2177, 2255 |
 | Parsing tools | general-knowledge comparison, written without web access (its own header) | `~/Downloads/document-parsing-tools.md` | whole file (206 lines); the TL's choice of free and open-source parsing is the owner's report of a discussion, not written |
-| Worker Pool LLD | rev 0.18 | `~/Xpert-PMS/LLM/llm-workers/docs/lld/llm-lld-workers-service.md` | 248, 1458, 1473, 1573 |
+| Worker Pool LLD | rev 0.21 on `main` (3b1a7e1); rev 0.23 on R&G's local branch `fix/rp-retest-batch-1`, **not merged** | Repository `llm-retrieval-generation-workers`. On `main` the file is `docs/lld/llm-lld-workers-service.md`; R&G's local branch renames it to `docs/lld/llm-lld-retrieval-generation-workers-service.md` (seen in R&G's local folder; cite the new name only after the merge). The old folder name `llm-workers` is retired (HLD v0.37) | The line numbers 248, 1458, 1473 and 1573 are from rev 0.18 and were not re-checked at rev 0.21 |
 | Old Ingestion LLD | v0.60 (quarry only) | `docs/legacy/LLD_Ingestion_v0.60.md` | lines named per row |
+
+Rows in this register record what was read when the register was written (LLD rev 0.3 to 0.9). Current upstream versions, as the LLD at rev 0.13 cites them: HLD v0.37 (commit b9b2779; R&G's local, unmerged v0.38 is noted where it differs), R&G LLD rev 2.200 (R&G's local, unmerged branch `fix/rp-retest-batch-1`, commit 7fbd2fc; merged `main` is rev 2.193, commit 9d88016), Worker Pool LLD rev 0.21 merged (commit 3b1a7e1, engine tag `engine-v1.7.0`) and rev 0.23 local, unmerged. The Worker Pool repository is now `llm-retrieval-generation-workers` (the table above shows its old directory name `llm-workers`). R&G's commit 7fbd2fc is local and not merged (the merge waits for the TL); the LLD cites its file lines and says so, and every cite is checked again when it merges. Where a row below is superseded, it says so in its own status cell.
 
 ## 1. Tender (owner: Haroon)
 
@@ -103,6 +105,7 @@ R&G is our own service, so these are checked against the R&G repository's built 
 | Event | Queue | Fields R&G reads | Source |
 | :--- | :--- | :--- | :--- |
 | `DocumentPurged` | `llm-document-rag-q` on `llm.document.events` | `document_id` (uuid), `document_version` (integer), `collection_id` (uuid), `event_id`; `tenant_id` optional in the schema. Means "erased for good", not "marked deleted" (4394) | R&G LLD 4382, 4394; `api/asyncapi.yaml` 748-770 |
+| `DocumentVisibilityChanged` (sixth event, deviation 36 of the LLD) | `llm-document-rag-q` on `llm.document.events` | required: `tenant_id`, `collection_id`, `document_id`, `document_version_id`, `is_current`, `reason` (`hidden`, `shown`, `superseded`, `revived`, `role_corrected`), `changed_at`; optional: `tender_id`, `index_generation`, `document_version`, `role_version`; replaces the C-I6 calls once R&G consumes it (R&G rev 2.192 §5.7.16a, line 3069: agreed, consumer planned, not built). Not in the HLD's five (deviation 36) | LLD §11.3, `api/asyncapi.yaml` |
 
 ### 2.4 Gap found: tenant-level documents have no route
 
@@ -128,20 +131,20 @@ Open for IAM (Sharmila): confirm the queue name and filter for Ingestion (OI-82)
 
 ## 4. Worker Pool and Platform (owners: Worker Pool team; Platform)
 
-Sources: Worker Pool LLD rev 0.18 (W), HLD v0.36 (H), `llm-workers/pyproject.toml`. Lines marked * were read by me; the rest come from a subagent report and are not re-read.
+Sources: Worker Pool LLD rev 0.18 (W), HLD v0.36 (H), `llm-workers/pyproject.toml` (read at those versions; see the note under section 0 for the current ones). Lines marked * were read by me; the rest come from a subagent report and are not re-read.
 
 | Item | What the documents say | Source | Status for Ingestion |
 | :--- | :--- | :--- | :--- |
 | Engine pattern to copy | Engine stays in the R&G repo; `llm-workers` imports it as a pinned git tag `engine-v1.6.0`. Activities import the engine's public API only; no SQL or raw drivers in `llm-workers` | `llm-workers/generation/pyproject.toml:31`*; W LW-1, WD-2 to WD-4 (W:283-308) | Fact. Ingestion offers the same: an engine API under a tag |
-| Ingestion in the workers repo | Workspace root lists `members = ["generation"]`; "`ingestion/` joins later (D-4, I-1)" | `llm-workers/pyproject.toml:7-9`*; W:1473*, W:1573* | **Open**, I-1, owner Ingestion (us), marked "not blocking". Decision 2 |
+| Ingestion in the workers repo | Workspace root lists `members = ["generation"]`; "`ingestion/` joins later (D-4, I-1)" | `llm-workers/pyproject.toml:7-9`*; W:1473*, W:1573* | Was open. Now **answered "no"** (D-2, LLD OQ-3): the Ingestion workers have their own repository, `llm-ingestion-workers` |
 | Ingestion browser events | I-2: does Ingestion publish events for a browser; the gateway routes none now | W:1574* | Open, owner Ingestion |
-| Where ingestion activities live | HLD §18.2: API, activities and corpus migrations in `llm-ingestion-service`; workflow definitions and registration in `llm-workers`. Worker LLD D-4 reads the HLD as "one repository" | H:2611-2624 (heading at 2611*); W:1473* | **Discrepancy** between the two documents, not reconciled |
+| Where ingestion activities live | HLD §18.2: API, activities and corpus migrations in `llm-ingestion-service`; workflow definitions and registration in `llm-workers`. Worker LLD D-4 reads the HLD as "one repository" | H:2611-2624 (heading at 2611*); W:1473* | Was a discrepancy. **Settled** by D-2: HLD v0.36 §5.4a and §18.2 put the activities and engine in `llm-ingestion` and the workflows in `llm-ingestion-workers` |
 | Temporal | HLD §5.7 (H:911*): namespaces `llm-ingestion` and `llm-generation`, each with its own task queues. Worker LLD names only the generation namespace; no ingestion queue name anywhere | H:911*; W:446 | Ingestion queue names **open**, Platform |
-| Kubernetes namespace | `llm-rag` "proposed, not confirmed" | H:733* | **Open**, Platform |
+| Kubernetes namespace | `llm-rag` "proposed, not confirmed" | H:733* | **Open**, Platform. The Ingestion LLD (ID-37) proposes `llm-ingestion` for the service and `llm-ingestion-workers` for the workers, one namespace per service, not shared with R&G; the names are proposed until Platform confirms. HLD v0.37 still shows the older shared name at lines 392, 734, 755 and 2560 |
 | Sizing | Ingestion Service 2 replicas, ceiling 6, request rate. Ingestion workers 2, ceiling 10, queue depth | HLD §17.1 (H:2492-2503, agent report) | Fact (HLD) |
-| Repository | `llm-ingestion-service` named; does not exist on GitHub | HLD §18.2 | Open, Platform |
-| Events out | `DocumentReceived`, `DocumentIndexed`, `DocumentQuarantined`, `DocumentSuperseded`, `DocumentPurged` on `llm.document.events` through an outbox; dead-letter at the fourth receive; redrive 5 | HLD §12 (H:2123-2131, H:2185, agent report) | Fact (HLD). Payloads open (see 1.2) |
-| Queue name for Tender events | HLD still says `tender-llm-ingest-q` | HLD §12.3, H:2171 (grep) | Conflict D1 |
+| Repository | HLD v0.37 §18.2 (lines 2637, 2638): `llm-ingestion` and `llm-ingestion-workers`; both created on GitHub on 10 December (section 9.6) | HLD §18.2 | Closed. Read at v0.36 as `llm-ingestion-service`, not created |
+| Events out | The HLD lists five: `DocumentReceived`, `DocumentIndexed`, `DocumentQuarantined`, `DocumentSuperseded`, `DocumentPurged`. Ingestion publishes six: the sixth is `DocumentVisibilityChanged` (LLD deviation 36; section 2.3). All on `llm.document.events` through an outbox; dead-letter at the fourth receive; redrive 5 | HLD §12 (H:2123-2131, H:2185, agent report) | Fact (HLD). Payloads open (see 1.2) |
+| Queue name for Tender events | HLD v0.36 changed it to `tender-llm-ingestion-q` (HLD lines 2191, 2275) | HLD §12.3 | Closed (D1) |
 | Database | Ingestion writes documents, versions, chunks, vectors, lexical entries on `llm_corpus` under its own role; R&G writes collections, grants, retention, generations; roles separate the two | HLD §4.1 (H:475-479, agent report) | Role names **not given anywhere**. Open, Platform |
 | Secrets and OpenBao | **No mention of OpenBao or transit in the HLD or the Worker LLD** (0 matches, grep*). Tender's LLD has Ingestion unwrap keys in the transit engine | H grep*; Tender LLD 8477 | **Open, Platform**: access and identity for unwrapping Tender's data keys. Also open: Tender HLD says no credential (1.4) |
 
@@ -189,7 +192,7 @@ Recommendation: write the promotion path into the new LLD at launch scope, becau
 
 | # | Difference | Owner | Fix |
 | :--- | :--- | :--- | :--- |
-| D1 | Queue name `tender-llm-ingest-q` (HLD 2059, 2171, 2255; old LLD) against `tender-llm-ingestion-q` (Tender HLD, Tender LLD) | Amaan (HLD PR), Haroon confirms | One HLD change; Tender's name wins |
+| D1 | Queue name `tender-llm-ingest-q` (HLD 2059, 2171, 2255; old LLD) against `tender-llm-ingestion-q` (Tender HLD, Tender LLD) | Amaan (HLD PR), Haroon confirms | **Closed in HLD v0.36** (Tender's name won) |
 | D2 | Old LLD: no wrapped key on the trigger. Tender LLD: on the trigger and in the object metadata (9772) | Amaan | New LLD follows Tender's LLD |
 | D3 | Tender expects `DocumentClassificationProposed`; old LLD has no classifier | Haroon and Lead | Decision 11 |
 | D4 | R&G LLD 2996 says Tender's event has no `tender_restricted`; Tender v0.17 has it | Amaan | R&G LLD edit, in the R&G repo, not now |
@@ -197,7 +200,7 @@ Recommendation: write the promotion path into the new LLD at launch scope, becau
 | D6 | `DocumentPurged` keys differ between Tender and R&G | Amaan with Haroon | One schema, all keys |
 | D7 | No route for the tenant collection | Amaan (R&G) with Haroon | R&G change, then tell Tender |
 | D9 | R&G LLD 4390 cites `IAM/OAM_asyncapi.yaml`, which does not exist; the file is `api/asyncapi.yaml` | Amaan | R&G LLD edit later |
-| D10 | Worker LLD reads the HLD as one repository for ingestion and generation workers; HLD §18.2 puts ingestion activities in `llm-ingestion-service` | Amaan with Worker Pool | Decision 2 |
+| D10 | Worker LLD reads the HLD as one repository for ingestion and generation workers; HLD v0.36 §18.2 put ingestion activities in `llm-ingestion-service` (now `llm-ingestion`) | Amaan with Worker Pool | **Closed** by D-2: a separate repository, `llm-ingestion-workers` |
 | D11 | OpenBao or transit appears in no LLM document; Tender's LLD needs it, Tender's HLD says no credential | Platform, Haroon | Platform message, question 4 |
 | D12 | LLM HLD §6.2 (lines 989 to 990): a known hash returns the existing version with no work, or re-ingests with the parse reused. The new LLD runs every Tender-flagged duplicate through the pipeline and builds no reuse (LLD §7.1.3, ID-8) | Amaan, Lead | Flagged as an HLD deviation; HLD alignment PR |
 | D8 | Old LLD requires a file name; Tender sends none by design (8477) | Amaan | New LLD drops the file name |
@@ -206,7 +209,7 @@ Recommendation: write the promotion path into the new LLD at launch scope, becau
 | D15 | The parsing-tools document proposes a Docling-class layout parser for digital PDF pages; HLD lines 1039 and 1045 keep it off the live path | TL, Lead | Scorecard decides (LLD §18.8, OQ-18) |
 | D16 | Tender HLD §9.3 and Tender LLD 8627 expect `DocumentClassificationProposed` from Ingestion; the LLM HLD §6.6 and R&G's route R-6 make the proposal a stateless response | Tender, Lead | LLD §11.3, OQ-27 |
 
-## 9. Closures and findings from current peer files (rev 0.3 of the LLD)
+## 9. Closures and findings from current peer files (read at LLD rev 0.3; the two rows for queue name and worker placement were updated at rev 0.13)
 
 Found by reading each owner's current file or code; none is a peer's reply to us. Quotes were re-read on the cited line.
 
@@ -217,10 +220,10 @@ Found by reading each owner's current file or code; none is a peer's reply to us
 | Outbox in schema `ingestion` | OQ-2 | `platform-eventcommon` commit e6f173b: `MIGRATIONS_TABLE = "outbox_migrations"` fixed (`outbox/schema.py` line 32); store SQL unqualified (`outbox/store.py` line 106) | **Open, narrowed:** only through the connection `search_path`, undocumented. Ask Platform |
 | Trial hard-delete also sends `TenantMembershipsPurged` | OQ-22 | IAM Org & Membership LLD line 2447 (repository `iam-org-membership`, commit ba1da02) | **Closed** for that sub-ask. No delay and no tenant-id-reuse statement found |
 | Tender reads `DocumentSuperseded` | OQ-6 | Tender LLD v0.17 line 8627 "recorded and ignored"; line 8993 "inbox only" | **Closed** for that sub-ask |
-| Queue name | OQ-25 | Tender LLD v0.17 line 8475 uses `tender-llm-ingestion-q`; HLD v0.36 lines 2171, 2255 still say `tender-llm-ingest-q` | Tender side closed. The HLD change is ours |
+| Queue name | OQ-25 | Tender LLD v0.17 line 8475 uses `tender-llm-ingestion-q`; HLD v0.36 and v0.37 lines 2191 and 2275 say `tender-llm-ingestion-q` (changed in v0.36) | **Closed.** Tender side agreed; the HLD took the name in v0.36 |
 | Embedding profile on C-I1, C-I2 | OQ-33 | R&G `docs/swagger/swagger.yaml`: no `embedding_profile`; it appears only in the `IndexGenerationActivated` payload (`api/asyncapi.yaml`) and in R&G's own setting `embedding_profile = "embed-default"` (`config.py` line 112) | **Open, confirmed** |
 | Gateway `embed` shape | OQ-4 | R&G `gateway/client.py` lines 203-214 posts `{"model": "embed", "input": texts}` to `/v1/embeddings`; no batch limit, dimension, authentication or OCR class in `deploy/model-gateway/aigw.yaml` | **Open.** Code shape only, not a contract |
-| Worker placement | OQ-3, OQ-38 | Worker Pool LLD line 1573: I-1 "Not blocking"; HLD v0.36 §18.2: `llm-workers` holds "workflow definitions and activity registration" | **Open.** Ingestion's decision |
+| Worker placement | OQ-3, OQ-38 | Worker Pool LLD line 1573: I-1 "Not blocking"; HLD v0.36 §18.2: `llm-workers` holds "workflow definitions and activity registration" | **Closed.** Decided: D-2 (own repository and deployment); `llm-ingestion-workers` holds the workflow definitions and activity registration |
 | Event governance | §11.6 | R&G LLD lines 4451 to 4467 (`V<N>` suffix, additive within a type, schemas stay open); `platform-schemagov` commit efa924c, README: eight validation passes, Draft-07, `x-lifecycle` | Followed. `schema-gov validate` not run on our drafts |
 | Tender HLD and LLD on the key | OQ-8 | Tender HLD v0.15 lines 3694-3701 and TND-Q33 (no credential carried); Tender LLD v0.17 lines 8477, 13115-13116 (wrapped key on the event) | **Open, confirmed.** Tender must say which holds |
 
@@ -245,7 +248,7 @@ Four read-only searches (Platform and IAM; Commercial and the Worker Pool; Tende
 | Who owns the language configuration | HLD v0.36 line 180 and section 9.3: the LLM subsystem; Domain Profile does not hold it | Closed as to team; deployable open (D-13) |
 | R-6 takes the text | R&G LLD lines 2191, 2659; HLD line 2277 | Answered; how Tender gets the text is open |
 | R&G physical names | R&G `collection.py` lines 60 to 75 (origin/main) | Accepted by Ingestion |
-| Metric prefix and pin | R&G `pyproject.toml` line 11, `prefix.py` | Closed: `llm_ingestion_`, `>=0.8.0,<0.9` |
+| Metric prefix and pin | R&G `pyproject.toml` line 11, `prefix.py` | Closed: `llm_ingestion_`, `platform-fastapicommon>=0.9.0,<0.10` (was `>=0.8.0,<0.9` until 16 December 2026) |
 | C-I5 reader | R&G LLD lines 1619, 2292: no caller at launch | Answered; retention clock open |
 | Superseded versions | HLD v0.36 line 293: "remain addressable for audit" | Supports keeping; limit open |
 | IAM: spec file, subscriber, delay | IAM `iam-org-membership` c26e05f: README line 200, `api/asyncapi.yaml` line 710, LLD rev 2.26; handler text lines 2449, 3884 (agent-read) | Closed; our queue name is `membership-ingestion-q` |

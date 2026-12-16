@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:llm-ingestion:event:DocumentReceived",
   "title": "DocumentReceived",
-  "description": "Placement stored once after C-I1 answered (LLD 11.3, P-1). DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build.",
+  "description": "Placement stored once after C-I1 answered (LLD 11.3, P-1). DRAFT v0. Drafted from LLD rev 0.13 (docs/lld/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build.",
   "type": "object",
   "additionalProperties": true,
   "required": [

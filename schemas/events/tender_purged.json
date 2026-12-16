@@ -1,6 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:llm-ingestion:event:TenderPurged",
+  "title": "TenderPurged",
   "type": "object",
   "additionalProperties": true,
   "required": [

@@ -2,7 +2,7 @@ asyncapi: "3.0.0"
 info:
   title: "LLM Ingestion Service events"
   version: "0.0.1-draft"
-  description: "DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build. Governance: AsyncAPI is the source of truth, schemas derive from it, additionalProperties true, registry BACKWARD, breaking change gets a V<N> suffix (LLD 11.6)."
+  description: "DRAFT v0. Drafted from LLD rev 0.13 (docs/lld/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build. Governance: AsyncAPI is the source of truth, schemas derive from it, additionalProperties true, registry BACKWARD, breaking change gets a V<N> suffix (LLD 11.6)."
 channels:
   llmDocumentEvents:
     address: "llm.document.events"
@@ -22,7 +22,7 @@ channels:
         "$ref": "#/components/messages/DocumentPurged"
   tenderLlmIngestionQ:
     address: "tender-llm-ingestion-q"
-    description: "Queue on topic tender.events (Tender LLD line 8475). LLM HLD says tender-llm-ingest-q: HLD change owed. Dead-letter queue: tender-llm-ingestion-q-dlq."
+    description: "Queue on topic tender.events (Tender LLD line 8475). The LLM HLD took this name in v0.36. Dead-letter queue: tender-llm-ingestion-q-dlq."
     messages:
       TenderDocumentVersionReceived:
         "$ref": "#/components/messages/TenderDocumentVersionReceived"
@@ -142,7 +142,7 @@ components:
     envelope:
       headers:
         type: "object"
-        description: "Platform Envelope[T] (LLD 11.2): id (UUID v7, idempotency key), type, source=llm-ingestion-service, subject=document_version_id, time, tenant_id, trace_id, correlation_id, specversion=1, dataschema. Ordering key: document_version_id."
+        description: "Platform Envelope[T] (LLD 11.2): id (UUID v7, idempotency key), type, source=llm-ingestion, subject=document_version_id, time, tenant_id, trace_id, correlation_id, specversion=1, dataschema. Ordering key: document_version_id."
   messages:
     DocumentReceived:
       name: "DocumentReceived"
@@ -452,7 +452,7 @@ components:
       description: "IAM api/asyncapi.yaml: tenant_id required, actor_id optional, additionalProperties true."
     DocumentReceived:
       title: "DocumentReceived"
-      description: "Placement stored once after C-I1 answered (LLD 11.3, P-1). DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
+      description: "Placement stored once after C-I1 answered (LLD 11.3, P-1). DRAFT v0. Drafted from LLD rev 0.13 (docs/lld/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
       type: "object"
       additionalProperties: true
       required:
@@ -483,7 +483,7 @@ components:
           format: "uuid"
     DocumentIndexed:
       title: "DocumentIndexed"
-      description: "Version is visible and its collection is active (LLD 7.7 step 11). Sent again after an in-place role correction with the new role_version. DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
+      description: "Version is visible and its collection is active (LLD 7.7 step 11). Sent again after an in-place role correction with the new role_version. DRAFT v0. Drafted from LLD rev 0.13 (docs/lld/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
       type: "object"
       additionalProperties: true
       required:
@@ -518,7 +518,7 @@ components:
           minimum: 1
     DocumentQuarantined:
       title: "DocumentQuarantined"
-      description: "S-03, S-05. OQ-26: cause and remediation not yet carried. DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
+      description: "S-03, S-05. OQ-26: cause and remediation not yet carried. DRAFT v0. Drafted from LLD rev 0.13 (docs/lld/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
       type: "object"
       additionalProperties: true
       required:
@@ -551,7 +551,7 @@ components:
           minimum: 1
     DocumentSuperseded:
       title: "DocumentSuperseded"
-      description: "S-07, one per version moved. DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
+      description: "S-07, one per version moved. DRAFT v0. Drafted from LLD rev 0.13 (docs/lld/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
       type: "object"
       additionalProperties: true
       required:
@@ -578,7 +578,7 @@ components:
           format: "uuid"
     DocumentVisibilityChanged:
       title: "DocumentVisibilityChanged"
-      description: "Visibility step commit (LLD 6.4/11.3); replaces R&G C-I6 once R&G's consumer ships. At least once, unordered; a consumer's epoch bump is idempotent per envelope id. DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
+      description: "Visibility step commit (LLD 6.4/11.3); replaces R&G C-I6 once R&G's consumer ships. At least once, unordered; a consumer's epoch bump is idempotent per envelope id. DRAFT v0. Drafted from LLD rev 0.13 (docs/lld/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
       type: "object"
       additionalProperties: true
       required:
@@ -631,7 +631,7 @@ components:
           format: "date-time"
     DocumentPurged:
       title: "DocumentPurged"
-      description: "S-08 after the erase is verified; one per collection the version was in; none for a version that never had a collection. R&G deduplicates on the envelope id, not a payload field. DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
+      description: "S-08 after the erase is verified; one per collection the version was in; none for a version that never had a collection. R&G deduplicates on the envelope id, not a payload field. DRAFT v0. Drafted from LLD rev 0.13 (docs/lld/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build."
       type: "object"
       additionalProperties: true
       required:

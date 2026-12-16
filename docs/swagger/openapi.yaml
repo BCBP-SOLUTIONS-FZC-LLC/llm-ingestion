@@ -2,7 +2,7 @@ openapi: "3.1.0"
 info:
   title: "LLM Ingestion Service internal API"
   version: "0.0.1-draft"
-  description: "DRAFT v0. Hand-written from LLD rev 0.3 (docs/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build. Internal routes only; mesh mTLS plus x-tenant-id. Caller identity per route is open (OQ-16). Unknown id is 404 for absent and not-this-tenant's."
+  description: "DRAFT v0. Drafted from LLD rev 0.13 (docs/lld/llm-ingestion-lld.md). Proposed by Ingestion; NOT accepted by any peer. Replaced by generated files at the first build. Internal routes only; mesh mTLS plus x-tenant-id. Caller identity per route is open (OQ-16). Unknown id is 404 for absent and not-this-tenant's."
 paths:
   "/internal/reindex/{document_version_id}":
     post:
@@ -25,17 +25,9 @@ paths:
         202:
           description: "Accepted; empty body (OQ-6)"
         400:
-          description: "VALIDATION_FAILED"
-          content:
-            "application/problem+json":
-              schema:
-                "$ref": "#/components/schemas/Problem"
+          "$ref": "#/components/responses/BadRequest"
         401:
-          description: "UNAUTHORIZED"
-          content:
-            "application/problem+json":
-              schema:
-                "$ref": "#/components/schemas/Problem"
+          "$ref": "#/components/responses/Unauthorized"
         404:
           description: "NOT_FOUND"
           content:
@@ -49,11 +41,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Problem"
         503:
-          description: "DEPENDENCY_UNAVAILABLE"
-          content:
-            "application/problem+json":
-              schema:
-                "$ref": "#/components/schemas/Problem"
+          "$ref": "#/components/responses/DependencyUnavailable"
   "/api/v1/internal/documents/{document_version_id}":
     get:
       operationId: "I2_status"
@@ -78,18 +66,18 @@ paths:
             "application/json":
               schema:
                 "$ref": "#/components/schemas/VersionStatus"
+        400:
+          "$ref": "#/components/responses/BadRequest"
         401:
-          description: "UNAUTHORIZED"
-          content:
-            "application/problem+json":
-              schema:
-                "$ref": "#/components/schemas/Problem"
+          "$ref": "#/components/responses/Unauthorized"
         404:
           description: "NOT_FOUND"
           content:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Problem"
+        503:
+          "$ref": "#/components/responses/DependencyUnavailable"
   "/api/v1/internal/documents":
     get:
       operationId: "I3_listByState"
@@ -140,21 +128,15 @@ paths:
                       - "string"
                       - "null"
         400:
-          description: "VALIDATION_FAILED"
-          content:
-            "application/problem+json":
-              schema:
-                "$ref": "#/components/schemas/Problem"
+          "$ref": "#/components/responses/BadRequest"
         401:
-          description: "UNAUTHORIZED"
-          content:
-            "application/problem+json":
-              schema:
-                "$ref": "#/components/schemas/Problem"
+          "$ref": "#/components/responses/Unauthorized"
+        503:
+          "$ref": "#/components/responses/DependencyUnavailable"
   "/api/v1/internal/collections/{collection_id}/status":
     get:
       operationId: "I4_collectionStatus"
-      summary: "I-4 Counts of versions by state (no named caller yet; may be dropped)"
+      summary: "I-4 Counts of versions by state (callers Tender and R&G per LLD 5.2; confirmation with the two teams is OQ-16)"
       parameters:
         - name: "x-tenant-id"
           in: "header"
@@ -183,16 +165,22 @@ paths:
                     type: "object"
                     additionalProperties:
                       type: "integer"
+        400:
+          "$ref": "#/components/responses/BadRequest"
+        401:
+          "$ref": "#/components/responses/Unauthorized"
         404:
           description: "NOT_FOUND"
           content:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Problem"
+        503:
+          "$ref": "#/components/responses/DependencyUnavailable"
   "/api/v1/internal/quarantine":
     get:
       operationId: "I5_quarantineList"
-      summary: "I-5 Quarantined versions, newest first (no named caller yet; may be dropped)"
+      summary: "I-5 Quarantined versions, newest first (caller Tender per LLD 5.2; confirmation is OQ-16)"
       parameters:
         - name: "x-tenant-id"
           in: "header"
@@ -232,10 +220,16 @@ paths:
                     type:
                       - "string"
                       - "null"
+        400:
+          "$ref": "#/components/responses/BadRequest"
+        401:
+          "$ref": "#/components/responses/Unauthorized"
+        503:
+          "$ref": "#/components/responses/DependencyUnavailable"
   "/api/v1/internal/promotions":
     post:
       operationId: "I6_promotionCopy"
-      summary: "I-6 C-I7 accept a promotion copy (proposed; promotion in or out of launch is open, D-7)"
+      summary: "I-6 C-I7 accept a promotion copy (out of launch, D-7; no caller today)"
       parameters:
         - name: "x-tenant-id"
           in: "header"
@@ -250,28 +244,34 @@ paths:
             schema:
               "$ref": "#/components/schemas/PromotionRequest"
       responses:
-        202:
-          description: "Accepted"
-          content:
-            "application/json":
-              schema:
-                "$ref": "#/components/schemas/PromotionAccepted"
         200:
           description: "Repeat of an accepted migration_id"
           content:
             "application/json":
               schema:
                 "$ref": "#/components/schemas/PromotionAccepted"
+        202:
+          description: "Accepted"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/PromotionAccepted"
+        400:
+          "$ref": "#/components/responses/BadRequest"
+        401:
+          "$ref": "#/components/responses/Unauthorized"
         409:
           description: "MIGRATION_CONFLICT"
           content:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Problem"
+        503:
+          "$ref": "#/components/responses/DependencyUnavailable"
   "/api/v1/internal/promotions/{migration_id}/source-delete":
     post:
       operationId: "I7_sourceDelete"
-      summary: "I-7 C-I10 delete the source tender's points after cutover"
+      summary: "I-7 C-I10 delete the source tender's points after cutover (out of launch, D-7; no caller today)"
       parameters:
         - name: "x-tenant-id"
           in: "header"
@@ -288,16 +288,22 @@ paths:
       responses:
         202:
           description: "Always accepted; safe to repeat. Response body not yet specified (G7 of the enterprise review)"
+        400:
+          "$ref": "#/components/responses/BadRequest"
+        401:
+          "$ref": "#/components/responses/Unauthorized"
         404:
           description: "NOT_FOUND"
           content:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Problem"
+        503:
+          "$ref": "#/components/responses/DependencyUnavailable"
   "/api/v1/internal/promotions/{migration_id}":
     get:
       operationId: "I8_promotionState"
-      summary: "I-8 Promotion job state"
+      summary: "I-8 Promotion job state (out of launch, D-7; no caller today)"
       parameters:
         - name: "x-tenant-id"
           in: "header"
@@ -324,33 +330,61 @@ paths:
                     format: "uuid"
                   state:
                     type: "string"
+        400:
+          "$ref": "#/components/responses/BadRequest"
+        401:
+          "$ref": "#/components/responses/Unauthorized"
         404:
           description: "NOT_FOUND"
           content:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Problem"
-  "/healthz":
+        503:
+          "$ref": "#/components/responses/DependencyUnavailable"
+  "/health":
     get:
-      operationId: "I9_healthz"
-      summary: "I-9 liveness"
+      operationId: "I9_health"
+      summary: "I-9 health (the platform library's route)"
       responses:
         200:
           description: "OK"
-  "/readyz":
+  "/live":
     get:
-      operationId: "I9_readyz"
-      summary: "I-9 readiness: database, Qdrant, queue, key service"
+      operationId: "I9_live"
+      summary: "I-9 liveness (the platform library's route)"
+      responses:
+        200:
+          description: "OK"
+  "/ready":
+    get:
+      operationId: "I9_ready"
+      summary: "I-9 readiness: database, Qdrant, key service when their addresses are set; the queue once a queue client exists"
       responses:
         200:
           description: "Ready"
         503:
-          description: "DEPENDENCY_UNAVAILABLE"
-          content:
-            "application/problem+json":
-              schema:
-                "$ref": "#/components/schemas/Problem"
+          "$ref": "#/components/responses/DependencyUnavailable"
 components:
+  responses:
+    BadRequest:
+      description: "VALIDATION_FAILED: path, query or body malformed (LLD 5.5, 22.1)"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    Unauthorized:
+      description: "UNAUTHORIZED: x-tenant-id absent, repeated or not a uuid (LLD 5.5, 22.1)"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
+    DependencyUnavailable:
+      description: "DEPENDENCY_UNAVAILABLE: database, Qdrant or key service unreachable (LLD 5.5, 22.1)"
+      content:
+        "application/problem+json":
+          schema:
+            "$ref": "#/components/schemas/Problem"
   schemas:
     Problem:
       type: "object"

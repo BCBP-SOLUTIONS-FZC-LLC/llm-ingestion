@@ -1,0 +1,223 @@
+{
+  "version": "0.2.0",
+  "shape": {
+    "Admitted": {
+      "kind": "model",
+      "fields": {
+        "admitted": "bool",
+        "wait_s": "int"
+      }
+    },
+    "Cancelled": {
+      "kind": "error",
+      "base": "Exception"
+    },
+    "CollectionPlacement": {
+      "kind": "model",
+      "fields": {
+        "collection_id": "UUID",
+        "physical_collection": "str",
+        "shard_key": "str",
+        "index_generation": "int",
+        "stored_now": "bool"
+      }
+    },
+    "EngineContext": {
+      "kind": "model",
+      "fields": {
+        "runner": "TxRunner",
+        "versions": "Versions",
+        "holds": "Holds",
+        "intake": "IntakeRepo",
+        "erase": "VersionErase",
+        "index": "VectorIndex",
+        "outbox": "EventOutbox",
+        "resolver": "CollectionResolver"
+      }
+    },
+    "Gone": {
+      "kind": "error",
+      "base": "Exception"
+    },
+    "Hold": {
+      "kind": "error",
+      "base": "Exception"
+    },
+    "HoldRecorded": {
+      "kind": "model",
+      "fields": {
+        "hold_reason": "str",
+        "set": "bool",
+        "alert": "bool"
+      }
+    },
+    "HoldReleased": {
+      "kind": "model",
+      "fields": {
+        "released": "bool"
+      }
+    },
+    "Quarantine": {
+      "kind": "error",
+      "base": "Exception"
+    },
+    "Quarantined": {
+      "kind": "model",
+      "fields": {
+        "reason": "str",
+        "klass": "str",
+        "stage": "str",
+        "cause": "str | None",
+        "failure_count": "int",
+        "already": "bool"
+      }
+    },
+    "VersionState": {
+      "kind": "model",
+      "fields": {
+        "document_version_id": "UUID",
+        "state": "str",
+        "tombstone": "str | None",
+        "hold_reason": "str | None",
+        "role_version": "int",
+        "has_collection": "bool"
+      }
+    },
+    "admit_version": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "version_id": [
+          "UUID",
+          "required"
+        ]
+      },
+      "returns": "Admitted"
+    },
+    "quarantine_version": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "version_id": [
+          "UUID",
+          "required"
+        ],
+        "reason": [
+          "str",
+          "required"
+        ],
+        "stage": [
+          "str",
+          "required"
+        ],
+        "cause": [
+          "str | None",
+          "None"
+        ],
+        "klass": [
+          "str | None",
+          "None"
+        ],
+        "trace_id": [
+          "str",
+          "''"
+        ]
+      },
+      "returns": "Quarantined"
+    },
+    "record_hold": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "version_id": [
+          "UUID",
+          "required"
+        ],
+        "reason": [
+          "str",
+          "required"
+        ]
+      },
+      "returns": "HoldRecorded"
+    },
+    "release_hold": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "version_id": [
+          "UUID",
+          "required"
+        ]
+      },
+      "returns": "HoldReleased"
+    },
+    "resolve_collection": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "version_id": [
+          "UUID",
+          "required"
+        ],
+        "trace_id": [
+          "str",
+          "''"
+        ]
+      },
+      "returns": "CollectionPlacement"
+    },
+    "version_state": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "version_id": [
+          "UUID",
+          "required"
+        ]
+      },
+      "returns": "VersionState"
+    }
+  }
+}

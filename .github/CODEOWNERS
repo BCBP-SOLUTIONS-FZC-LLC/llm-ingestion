@@ -1,0 +1,15 @@
+# Default: every file requires review from the LLM team.
+* @BCBP-SOLUTIONS-FZC-LLC/llm
+
+# Workflow and release automation changes require explicit sign-off.
+.github/workflows/ @BCBP-SOLUTIONS-FZC-LLC/llm
+
+# Event contract: changes affect all downstream consumers.
+schemas/events/ @BCBP-SOLUTIONS-FZC-LLC/llm
+api/asyncapi.yaml @BCBP-SOLUTIONS-FZC-LLC/llm
+
+# Domain model: structural changes ripple through every layer.
+src/ingestion/domain/ @BCBP-SOLUTIONS-FZC-LLC/llm
+
+# Database migrations affect all replicas and are irreversible in production.
+migrations/ @BCBP-SOLUTIONS-FZC-LLC/llm
