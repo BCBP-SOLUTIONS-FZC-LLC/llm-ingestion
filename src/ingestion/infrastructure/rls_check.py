@@ -1,6 +1,8 @@
 """Row-security probe (LLD 4.4, 18.5): every tenant table forces RLS and has a policy.
 
-Exempt by design (RLS-4): ids-only and library tables. Partitions are checked through their parent.
+Exempt by design (RLS-4): ids-only and library tables. Partitions are checked too: a query through
+the parent applies only the parent's policy, but a query that names a partition applies the
+partition's own, so a partition without row security is a way round the parent's.
 Run with ``python -m ingestion.infrastructure.rls_check`` against a migrated database.
 """
 
@@ -30,7 +32,7 @@ _SQL = """
 SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
        EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid) AS has_policy
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-WHERE n.nspname = 'ingestion' AND c.relkind IN ('r', 'p') AND NOT c.relispartition
+WHERE n.nspname = 'ingestion' AND c.relkind IN ('r', 'p')
 ORDER BY c.relname
 """
 

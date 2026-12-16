@@ -40,7 +40,7 @@ async def test_up_creates_the_tables_and_leaves_r_and_g_alone(db: Db) -> None:
     finally:
         await c.close()
     assert rg == 9, "R&G's ledger must be untouched"
-    assert ours == 11
+    assert ours == 12
     assert outbox_public == "outbox_events", "R&G keeps its own outbox"
 
 
@@ -54,7 +54,7 @@ async def test_down_then_up_round_trips() -> None:
     d = await create_db()
     try:
         runner = Runner(with_search_path(d.dsn()), MIGRATIONS)
-        await runner.down(12)
+        await runner.down(13)
         after_down = await _tables(d)
         assert "document_version" not in after_down and "chunk" not in after_down
         await migrate(d.dsn())

@@ -30,6 +30,7 @@ numbered set grants on them), with `search_path = ingestion` on the connection. 
 | 0009 | `erasure_ledger` | the working copy of the erasure ledger (ids, counts and times only) |
 | 0010 | `admitted_at` | admission timestamp, so a version admitted but still `received` counts against its tenant's cap |
 | 0011 | `worker_reads_registry` | the worker role reads the tenant registry (the erase gate) |
+| 0012 | `partition_and_default_grants` | no runtime role holds anything on a `chunk` partition, which also gets row security; `ing_app` loses UPDATE on `erasure_ledger` and `quarantine`; the default privilege that added it is removed |
 
 Rules for a new migration (see also [`CONTRIBUTING.md`](../CONTRIBUTING.md)):
 
