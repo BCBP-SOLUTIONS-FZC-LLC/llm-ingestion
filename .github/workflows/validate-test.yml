@@ -100,7 +100,7 @@ jobs:
       - name: Tests, unit, architecture and integration (coverage)
         run: make test-ci-stack
 
-      - name: Coverage floor
+      - name: Coverage gate (stack tier)
         id: gate
         env:
           COVERAGE_THRESHOLD: 93  # unit + integration + e2e without peers and realmodel: 93.62% on macOS, 17 December 2026; the peers and the real models add five more points in `make cover-check` (95). Raise it when GitHub's own number allows

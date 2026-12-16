@@ -13,7 +13,7 @@ const coveragePct = needs['validate-test']?.outputs?.pct;
 
 const rows = [
   ['Tests (unit and architecture)', 'validate-test'],
-  ['Coverage floor',                'validate-test'],
+  ['Coverage, stack tier (gate 93%)',                'validate-test'],
   ['Code quality',                  'validate-quality'],
   ['OWASP dependency check',        'validate-dependencies'],
   ['Image build',                   'build-image'],
@@ -26,7 +26,7 @@ const table = rows
     const label = row[0];
     const key   = row[1];
     const r     = needs[key]?.result || 'skipped';
-    const value = (label === 'Coverage floor' && coveragePct)
+    const value = (label === 'Coverage, stack tier (gate 93%)' && coveragePct)
       ? parseFloat(coveragePct).toFixed(1) + '%'
       : '`' + r + '`';
     return '| ' + icon(r) + ' | ' + label + ' | ' + value + ' |';

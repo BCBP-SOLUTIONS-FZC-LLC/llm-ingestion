@@ -37,7 +37,8 @@ TENDER_TEST_OBJECT_DIR ?= .cache/ingestion-test-object
 # A checkout of IAM's repository, for the one test that reads IAM's swagger at a pinned commit.
 export IAM_REPO_DIR ?= $(HOME)/Xpert-PMS/IAM/iam-org-membership
 # IAM's real image in R&G's compose stack (the owner runs it); the I-17 client test calls it.
-IAM_PEER_URL  ?= http://127.0.0.1:18081
+ING_IAM_PORT  ?= 28181
+IAM_PEER_URL  ?= http://127.0.0.1:$(ING_IAM_PORT)
 # The release.yml CVE gate, locally (`make trivy`): used when no local trivy is installed.
 TRIVY_IMAGE   ?= ghcr.io/aquasecurity/trivy:latest
 
@@ -101,6 +102,8 @@ help:
 	@echo "  make migrate         - apply the migrations (needs MIGRATION_DATABASE_URL)"
 	@echo "  make stack-up        - start local infra: postgres + pgbouncer + valkey + openbao + qdrant (compose project ingestion-dev)"
 	@echo "  make stack-down      - stop it and remove its containers and data"
+	@echo "  make iam-up          - start IAM's real org-membership service (compose profile iam) on port $(ING_IAM_PORT)"
+	@echo "  make iam-down        - stop only IAM's services"
 	@echo "  make rg-up           - start R&G's real service from RG_DIR on our stack (port 28080)"
 	@echo "  make rg-down         - stop only the process rg-up started"
 	@echo "  make docker-build    - build the service image ($(APP_NAME):dev)"
@@ -196,7 +199,7 @@ test-prereqs:  ## check what the integration tier needs: R&G, its Gateway and IA
 	git -C "$(IAM_REPO_DIR)" rev-parse --git-dir >/dev/null 2>&1 || { echo "missing: IAM's repository at IAM_REPO_DIR=$(IAM_REPO_DIR)  ->  clone iam-org-membership there (or set the variable)"; miss=1; }; \
 	curl -fsS -m 3 http://127.0.0.1:28080/ready >/dev/null 2>&1 || { echo "missing: R&G's service on :28080  ->  make stack-up rg-up"; miss=1; }; \
 	[ "$$(curl -s -m 3 -o /dev/null -w '%{http_code}' http://127.0.0.1:1975/)" != 000 ] || { echo "missing: R&G's Model Gateway on :1975 with real models  ->  make gateway-up-ollama in R&G's repository"; miss=1; }; \
-	[ "$$(curl -s -m 3 -o /dev/null -w '%{http_code}' $(IAM_PEER_URL)/)" != 000 ] || { echo "missing: IAM's peer on $(IAM_PEER_URL)  ->  make peers-up in R&G's repository"; miss=1; }; \
+	[ "$$(curl -s -m 3 -o /dev/null -w '%{http_code}' $(IAM_PEER_URL)/)" != 000 ] || { echo "missing: IAM's service on $(IAM_PEER_URL)  ->  make iam-up"; miss=1; }; \
 	[ $$miss = 0 ] || { echo "the integration tier needs the items above; nothing was started"; exit 1; }
 
 # R&G's pinned commit, exported into RG_DIR with its own venv. R&G's repository is only read.
@@ -274,7 +277,23 @@ stack-up:
 .PHONY: stack-down
 stack-down:
 	@echo "Stopping local containers..."
-	$(COMPOSE) down -v
+	$(COMPOSE) --profile iam down -v
+
+# IAM's real org-membership service and its own Postgres, Valkey, floci and catalog-admin (compose
+# profile `iam`, deploy/iam/README.md) on ING_IAM_PORT. The images are private on GHCR: `docker login
+# ghcr.io` with a token that can read packages, once.
+.PHONY: iam-up
+iam-up:  ## start IAM's real org-membership service (profile iam) on ING_IAM_PORT
+	$(COMPOSE) --profile iam up -d --wait iam-postgres iam-valkey iam-floci iam-catalog-admin iam-org-membership
+	@for i in $$(seq 1 60); do \
+	  [ "$$(curl -s -o /dev/null -w '%{http_code}' -m 2 $(IAM_PEER_URL)/healthz)" = 200 ] && { echo "IAM up on $(IAM_PEER_URL)"; exit 0; }; \
+	  sleep 2; \
+	done; \
+	echo "IAM did not answer /healthz on $(IAM_PEER_URL)"; $(COMPOSE) --profile iam logs --tail 40 iam-org-membership; exit 1
+
+.PHONY: iam-down
+iam-down:  ## stop and remove only the IAM services of profile iam
+	$(COMPOSE) --profile iam rm -sfv iam-org-membership iam-catalog-admin iam-floci iam-valkey iam-postgres
 
 # R&G's real service from RG_DIR on our stack, port 28080 (see scripts/rg_service.sh).
 .PHONY: rg-up

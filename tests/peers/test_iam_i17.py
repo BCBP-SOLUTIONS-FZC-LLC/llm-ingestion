@@ -1,7 +1,7 @@
-"""A6.5, the client half: IAM I-17 against IAM's real image (``iam-org-membership``, R&G's peer).
+"""A6.5, the client half: IAM I-17 against IAM's real image (``iam-org-membership``).
 
-The peer runs in R&G's compose stack (``IAM_PEER_URL``, default port 18081) at IAM's merge of
-PR #84 (``d29eb10``). Only the app-layer admission is tested; Istio and NetworkPolicy need a
+The peer runs in our compose stack (``make iam-up``, profile ``iam``; ``IAM_PEER_URL``, default
+port 28181) at IAM's merge of PR #84 (``d29eb10``). Only the app-layer admission is tested; Istio and NetworkPolicy need a
 cluster (the proof column says staging). A tenant that exists is not created here: the real
 answers tested are ``404`` for an unknown tenant, and the refusals.
 """
@@ -18,7 +18,7 @@ from ingestion.infrastructure.iam_client import CALLER, PATH, IamClient
 
 pytestmark = pytest.mark.integration
 
-BASE = os.environ.get("IAM_PEER_URL", "http://127.0.0.1:18081")
+BASE = os.environ.get("IAM_PEER_URL", "http://127.0.0.1:28181")
 
 
 def _identity(tenant: UUID | None = None) -> dict[str, str]:
