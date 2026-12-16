@@ -47,6 +47,7 @@ jobs:
     uses: ./.github/workflows/validate-test.yml
     secrets:
       CI_REPO_READ_TOKEN: ${{ secrets.CI_REPO_READ_TOKEN }}
+      GO_PRIVATE_TOKEN: ${{ secrets.GO_PRIVATE_TOKEN }}
 
   validate-quality:
     name: Validate / Quality

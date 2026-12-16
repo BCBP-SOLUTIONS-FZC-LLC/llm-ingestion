@@ -40,7 +40,7 @@ async def test_up_creates_the_tables_and_leaves_r_and_g_alone(db: Db) -> None:
     finally:
         await c.close()
     assert rg == 9, "R&G's ledger must be untouched"
-    assert ours == 12
+    assert ours == 13
     assert outbox_public == "outbox_events", "R&G keeps its own outbox"
 
 
@@ -54,7 +54,7 @@ async def test_down_then_up_round_trips() -> None:
     d = await create_db()
     try:
         runner = Runner(with_search_path(d.dsn()), MIGRATIONS)
-        await runner.down(13)
+        await runner.down(14)
         after_down = await _tables(d)
         assert "document_version" not in after_down and "chunk" not in after_down
         await migrate(d.dsn())
@@ -109,3 +109,30 @@ async def test_the_app_role_writes_the_registry_without_a_tenant_bound(db: Db) -
         assert await c.fetchval("SELECT count(*) FROM ingestion.tenant_registry") >= 1
     finally:
         await c.close()
+
+
+async def test_the_last_two_migrations_round_trip_on_their_own() -> None:
+    """0012 and 0013 down and up again, from a database that is otherwise at 0013: the privileges
+    they set come back the same (no direct grant on a partition, nothing for ing_app on the view)."""
+    d = await create_db()
+    try:
+        runner = Runner(with_search_path(d.dsn()), MIGRATIONS)
+        await runner.down(2)
+        await migrate(d.dsn())
+        c = await d.connect()
+        try:
+            part = await c.fetchval(
+                "SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid "
+                "WHERE i.inhparent = 'ingestion.chunk'::regclass ORDER BY 1 LIMIT 1"
+            )
+            assert not await c.fetchval(
+                "SELECT has_table_privilege('ing_app', $1, 'SELECT,INSERT,UPDATE')",
+                f"ingestion.{part}",
+            )
+            assert not await c.fetchval(
+                "SELECT has_table_privilege('ing_app', 'ingestion.v_chunk_read_v1', 'SELECT')"
+            )
+        finally:
+            await c.close()
+    finally:
+        await drop_db(d)

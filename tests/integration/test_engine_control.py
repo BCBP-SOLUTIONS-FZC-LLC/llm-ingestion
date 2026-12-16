@@ -125,6 +125,25 @@ async def test_quarantine_removes_partial_data_then_writes_row_and_event_once(en
     assert await found_in_search(env, d) == {f"{keep}:0", f"{keep}:1"}
 
 
+async def test_quarantine_of_an_indexed_version_changes_nothing(env: Env) -> None:
+    """A late quarantine (a time bound firing just after the store committed) must not delete
+    the vectors of a version that is `indexed`: the move to `quarantined` is illegal for it, so
+    the call ends as `Gone` before any Qdrant call and the document stays searchable."""
+    d = await new_doc(env)
+    v = await add_ver(env, d, 1)
+    await store(env, d, v, 2)
+    assert await state_of(env, d, v) == "indexed"
+    assert await points(env, d, v) == 2 and await row_count(env, d, v) == 2
+
+    with pytest.raises(Gone):
+        await quarantine_version(ctx(env), d.tenant, v, "embed_failure", "embed", "retry_exhausted")
+
+    assert await state_of(env, d, v) == "indexed"
+    assert await points(env, d, v) == 2, "the vectors are still there"
+    assert await row_count(env, d, v) == 2
+    assert not [e for e in await events(env, v) if e["event_type"] == "DocumentQuarantined"]
+
+
 async def test_gone_for_purged_superseded_and_tenant_ending_versions(env: Env) -> None:
     d = await new_doc(env)
     c = ctx(env)

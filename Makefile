@@ -85,7 +85,8 @@ help:
 	@echo "  make test-unit       - the same paths, named explicitly"
 	@echo "  make arch            - the architecture tests only (DEP-1 to DEP-9)"
 	@echo "  make test-ci         - unit + integration in one coverage run (needs the real stack, RG_DIR, TENDER_TEST_OBJECT_DIR)"
-	@echo "  make test-ci-unit    - the unit tier with coverage (what GitHub runs; no Docker)"
+	@echo "  make test-ci-stack   - unit + integration that need only the stack and R&G's service (what GitHub runs)"
+	@echo "  make test-ci-unit    - the unit tier with coverage (no Docker; quick, about 67 percent)"
 	@echo "  make test-integration - the integration tier on the real stack (needs RG_DIR and TENDER_TEST_OBJECT_DIR)"
 	@echo "  make test-prereqs    - check what the integration tier needs; starts nothing"
 	@echo "  make rg-checkout     - export R&G's commit RG_SHA into RG_DIR and install its venv"
@@ -108,7 +109,8 @@ help:
 	@echo "  make vuln-check      - pip-audit on the locked deps"
 	@echo "  make cover           - unit + integration coverage summary (same run as test-ci)"
 	@echo "  make cover-check     - test-ci, then enforce 95 percent over unit and integration together"
-	@echo "  make cover-unit      - test-ci-unit, then enforce the unit-tier floor (what GitHub enforces)"
+	@echo "  make cover-stack     - test-ci-stack, then enforce 95 percent (what GitHub enforces)"
+	@echo "  make cover-unit      - test-ci-unit, then the quick unit-tier floor (67 percent)"
 	@echo "  make ci              - lock-check + fmt-check + lint + typecheck + rls-check + route-check + error-contract-check + test + build"
 	@echo "  make ci-full         - ci + cover-check (95 percent over unit and integration)"
 	@echo "  make build           - build the sdist and wheel (uv build) into dist/"
@@ -178,9 +180,8 @@ test-unit:
 arch:
 	$(PY) -m pytest tests/architecture
 
-# What the pull-request pipeline runs (Validate / Test): the unit tier with coverage. The
-# integration tests need the real stack, R&G's checkout and Tender's test object, so they do not run
-# on GitHub; `make test-integration` runs them here.
+# The unit tier with coverage and no Docker: quick, about 67 percent. The pull-request pipeline runs
+# `make test-ci-stack` instead (unit, integration and e2e on the stack and R&G's service).
 .PHONY: test-ci-unit
 test-ci-unit:
 	$(PY) -m pytest --cov --cov-report=xml:coverage.xml --cov-report=term
@@ -210,6 +211,16 @@ rg-checkout:  ## export R&G's commit RG_SHA from RG_SOURCE into RG_DIR and insta
 .PHONY: test-ci
 test-ci: test-prereqs stack-up  ## see `make test-prereqs` for what it needs
 	RG_DIR=$(RG_DIR) TENDER_TEST_OBJECT_DIR=$(TENDER_TEST_OBJECT_DIR) IAM_PEER_URL=$(IAM_PEER_URL) $(PY) -m pytest -m "integration or not integration" --cov --cov-report=xml:coverage.xml --cov-report=term
+
+# What GitHub runs: unit and integration in one coverage run, without the three folders that need
+# a peer GitHub does not have (peers: IAM's image and Tender's test object; realmodel: the
+# Gateway's models). The e2e tests run: they need only the stack. Needs only the stack and R&G's service on :28080 (`make stack-up rg-up`).
+# `make test-ci` runs all of it and is the number the 95 percent gate counts.
+.PHONY: test-ci-stack
+test-ci-stack: stack-up  ## unit + integration that need only the stack and R&G's service (what GitHub runs)
+	@[ -x "$(RG_DIR)/.venv/bin/python" ] || { echo "missing: R&G's checkout with its venv at RG_DIR=$(RG_DIR)  ->  make rg-checkout"; exit 1; }
+	@curl -fsS -m 3 http://127.0.0.1:28080/ready >/dev/null 2>&1 || { echo "missing: R&G's service on :28080  ->  make rg-up"; exit 1; }
+	RG_DIR=$(RG_DIR) $(PY) -m pytest -m "integration or not integration" --ignore=tests/peers --ignore=tests/realmodel --cov --cov-report=xml:coverage.xml --cov-report=term
 
 # Needs RG_DIR: a checkout of R&G whose corpus migrations run first (LLD 4.7).
 # Also needs TENDER_TEST_OBJECT_DIR: Tender's unzipped ingestion-test-object folder (key-backup.txt).
@@ -318,7 +329,7 @@ ci: lock-check fmt-check lint typecheck rls-check route-check error-contract-che
 
 # ci plus the tests that need the real containers.
 .PHONY: ci-full
-ci-full: ci cover-full
+ci-full: ci cover-check
 
 # -----------------------------
 # BUILD
@@ -341,7 +352,12 @@ cover: test-ci
 cover-check: test-ci
 	COVERAGE_THRESHOLD=95 PY=$(PY) bash .github/scripts/coverage-gate.sh
 
-# The unit-tier floor of .github/scripts/coverage-gate.sh: what GitHub can run and enforces.
+# What GitHub enforces: test-ci-stack, then 95 percent (95.42 measured on 17 December 2026).
+.PHONY: cover-stack
+cover-stack: test-ci-stack
+	COVERAGE_THRESHOLD=95 PY=$(PY) bash .github/scripts/coverage-gate.sh
+
+# The quick unit-tier floor of .github/scripts/coverage-gate.sh, with no Docker.
 .PHONY: cover-unit
 cover-unit: test-ci-unit
 	PY=$(PY) bash .github/scripts/coverage-gate.sh

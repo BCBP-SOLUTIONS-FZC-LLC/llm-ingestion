@@ -3,16 +3,29 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import asyncpg
 import pytest
 from pgcommon import Config, Pool
 
 from ingestion.infrastructure.rls_check import problems, problems_from
-from tests.support_db import Db
+from tests.support_db import Db, create_db, drop_db
 from tests.support_rows import T_A, T_B, add_chunk, add_version, as_tenant
 
 pytestmark = pytest.mark.integration
+
+
+@asynccontextmanager
+async def _private_db() -> AsyncIterator[Db]:
+    """A database of its own, for a test that changes grants or policies: the ``db`` fixture is
+    shared by every test of this module."""
+    d = await create_db()
+    try:
+        yield d
+    finally:
+        await drop_db(d)
 
 
 async def _seed(db: Db) -> dict[uuid.UUID, uuid.UUID]:
@@ -106,8 +119,8 @@ async def test_the_login_roles_are_not_superusers_nor_bypass(db: Db) -> None:
     assert not any(r["rolsuper"] or r["rolbypassrls"] for r in rows)
 
 
-RUNTIME_ROLES = ["ing_app", "ing_activity", "rag_app", "rag_activity"]
-ALL_PRIVILEGES = "SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER"
+RUNTIME_ROLES = ["ing_app", "ing_activity", "rag_app", "rag_activity", "public"]  # public: PUBLIC
+ALL_PRIVILEGES = "SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER,MAINTAIN"
 
 
 async def _partitions(c: asyncpg.Connection) -> list[str]:
@@ -142,7 +155,9 @@ async def test_no_runtime_role_holds_any_privilege_on_a_chunk_partition(db: Db) 
         await c.close()
 
 
-@pytest.mark.parametrize("role", ["ing_app_login", "ing_activity_login", "rag_app_login"])
+@pytest.mark.parametrize(
+    "role", ["ing_app_login", "ing_activity_login", "rag_app_login", "rag_activity_login"]
+)
 async def test_a_partition_cannot_be_named_to_get_round_the_tenant_policy(
     db: Db, role: str
 ) -> None:
@@ -162,14 +177,25 @@ async def test_a_partition_cannot_be_named_to_get_round_the_tenant_policy(
         await c.close()
 
 
-# The privileges the runtime roles are meant to hold, read from the explicit GRANT and REVOKE lines
-# of the migrations and from LLD 4.3 (append-only, written by the worker only), not from what the
-# catalogue happens to show: the default privileges once added UPDATE to every table for ing_app.
+# The privileges the runtime roles are meant to hold, one row per relation of schema ``ingestion``,
+# read from the explicit GRANT and REVOKE lines of the migrations (0000 to 0013) and from LLD 4.3,
+# not from what the catalogue happens to show: the default privileges once added UPDATE to every
+# table for ing_app, and a table granted only by that default does not show in a grep.
 EXPECTED = {
-    # table: (ing_app, ing_activity)
-    "chunk": ("S", "SIUD"),
-    "erasure_ledger": ("SI", "SIU"),
-    "quarantine": ("SI", "SID"),
+    # relation: (ing_app, ing_activity)
+    "document_version": ("SIU", "SIUD"),  # 0013 names ing_app's; 0002 and 0007 ing_activity's
+    "chunk": ("S", "SIUD"),  # 0003
+    "version_tombstone": ("SIU", "SD"),  # 0006, 0007
+    "tenant_registry": ("SIU", "S"),  # 0005, 0011
+    "quarantine": ("SI", "SID"),  # 0008: append-only; 0012 removed the default UPDATE
+    "pending_role": ("SIU", "SIUD"),  # 0008
+    "reindex_request": ("SIU", "SIUD"),  # 0008 (no src statement updates it yet; see 0013)
+    "c_i6_intent": ("SIU", "SIUD"),  # 0008 (same)
+    "erasure_ledger": ("SI", "SIU"),  # 0009
+    "outbox_events": ("SIUD", "SI"),  # 0005
+    "outbox_dead_letters": ("SIUD", ""),  # 0005
+    "processed_events": ("SIUD", ""),  # 0005
+    "v_chunk_read_v1": ("", ""),  # the view is R&G's (rag_app, rag_activity); 0013 took ing_app's
 }
 
 
@@ -226,3 +252,62 @@ def test_the_rule_flags_enabled_but_not_forced() -> None:
         {"relname": "t", "relrowsecurity": True, "relforcerowsecurity": False, "has_policy": True}
     ]
     assert problems_from(rows) == ["t: row security not forced"]
+
+
+async def test_the_forced_policy_on_each_partition_holds_even_if_a_role_is_granted_it() -> None:
+    """The second line of defence of migration 0012: even if a grant on a partition came back,
+    the partition's own forced policy still shows a tenant only its own rows."""
+    async with _private_db() as db:
+        await _seed(db)
+        admin = await db.connect()
+        try:
+            parts = await _partitions(admin)
+            for part in parts:
+                await admin.execute(f"GRANT SELECT ON ingestion.{part} TO ing_app")
+        finally:
+            await admin.close()
+        c = await db.connect("ing_app_login")
+        try:
+            seen: set[uuid.UUID] = set()
+            for part in parts:
+                async with as_tenant(c, T_A):
+                    rows = await c.fetch(f"SELECT tenant_id FROM ingestion.{part}")
+                    seen |= {r["tenant_id"] for r in rows}
+            assert seen == {T_A}, (
+                "a named partition showed rows of another tenant or none of its own"
+            )
+        finally:
+            await c.close()
+
+
+async def _probe(db: Db) -> list[str]:
+    pool = await Pool.create(Config(dsn=db.dsn(), max_conns=1, min_conns=1))
+    try:
+        return await problems(pool)
+    finally:
+        await pool.drain_and_close()
+
+
+async def test_the_probe_catches_a_partition_that_a_runtime_role_can_reach() -> None:
+    async with _private_db() as db:
+        admin = await db.connect()
+        try:
+            part = (await _partitions(admin))[0]
+            await admin.execute(f"GRANT SELECT ON ingestion.{part} TO ing_app")
+        finally:
+            await admin.close()
+        assert await _probe(db) == [f"{part}: partition reachable by ing_app"]
+
+
+async def test_the_probe_catches_a_policy_that_is_not_the_uniform_tenant_policy() -> None:
+    async with _private_db() as db:
+        admin = await db.connect()
+        try:
+            await admin.execute("DROP POLICY tenant_isolation ON ingestion.quarantine")
+            await admin.execute(
+                "CREATE POLICY tenant_isolation ON ingestion.quarantine "
+                "USING (true) WITH CHECK (true)"
+            )
+        finally:
+            await admin.close()
+        assert await _probe(db) == ["quarantine: policy is not the uniform tenant policy"]

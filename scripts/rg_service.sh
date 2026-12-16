@@ -10,7 +10,8 @@ mkdir -p "$STATE"
 PIDFILE="$STATE/rg-service.pid"
 case "${1:-}" in
   start)
-    if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then echo "port $PORT in use; not starting"; exit 1; fi
+    # curl, not lsof: a GitHub runner may not have lsof. Any HTTP listener on the port answers.
+    if curl -s -m 2 -o /dev/null "http://127.0.0.1:$PORT/"; then echo "port $PORT in use; not starting"; exit 1; fi
     cd "$RG_DIR"
     export APP_ENV=dev APP_PORT="$PORT" PG_BOUNCER_MODE=true PG_MAX_CONNS=10
     export PG_STATEMENT_TIMEOUT=30s PG_LOCK_TIMEOUT=5s PG_ACQUIRE_TIMEOUT=10s
@@ -19,7 +20,7 @@ case "${1:-}" in
     export CORPUS_MIGRATION_DATABASE_URL="postgresql://ing_admin:devpassword@localhost:${ING_PG_PORT:-25435}/llm_corpus"
     export GENERATION_MIGRATION_DATABASE_URL="postgresql://ing_admin:devpassword@localhost:${ING_PG_PORT:-25435}/llm_generation"
     export VALKEY_URL="redis://localhost:${ING_VALKEY_PORT:-26381}/0" QDRANT_URL="http://localhost:${ING_QDRANT_REST_PORT:-26335}"
-    export EVENTS_ENABLED=false TEMPORAL_ADDRESS= ENABLE_METRICS=false ENABLE_TRACING=false
+    export EVENTS_ENABLED=false TEMPORAL_ADDRESS='' ENABLE_METRICS=false ENABLE_TRACING=false
     # Search (R-1) embeds the query through the Gateway (A4.9): point it at a real one. The Tender
     # address is left unreachable on purpose: no Tender runs here, so R&G uses its own platform
     # default pack and marks the answer degraded (LLD 6.1, LD-14). It is not a stand-in.

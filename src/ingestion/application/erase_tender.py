@@ -67,13 +67,13 @@ async def erase_tender(
             generations = {*gens.get(cid, set()), s.index_generation}
             from_saved.append(cid)
         else:
-            raise PlacementUnavailable(f"collection {cid}: {type(found).__name__}")
+            raise PlacementUnavailable(type(found).__name__)
         for g in sorted(generations):
             ref = CollectionRef(tenant_id, tender_id, cid, base[0], base[1], g)
             before[(cid, g)] = await index.count_generation(ref)
             await index.delete_generation(ref)
             if (left := await index.count_generation(ref)) != 0:
-                raise VerifyFailed(f"collection {cid} generation {g}: {left} points left")
+                raise VerifyFailed(f"{left} points left in one collection generation")
 
     async def rows(tx: Tx) -> EraseResult:
         chunks, tombs, vers, left = await erase.delete_rows(tx, tender_id)

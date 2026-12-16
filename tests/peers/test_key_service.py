@@ -71,9 +71,14 @@ async def test_a_wrong_row_id_or_tenant_is_refused_and_a_bad_wrapped_key_is_refu
     other = f"tenants/{t.TENANT}/documents/{uuid4()}"
     assert await _unwrap(svc, t.TENANT, other, t.A.wrapped_key) == UnwrapRefused(400)
     assert await _unwrap(svc, t.TENANT, t.object_key(t.A), "vault:v1:AAAA") == UnwrapRefused(400)
-    # another tenant has no key of this name: nothing to unwrap with
-    out = await _unwrap(svc, uuid4(), t.object_key(t.A), t.A.wrapped_key)
+    # another tenant has no key of this name: nothing to unwrap with (the key is that tenant's own)
+    stranger = uuid4()
+    own_key = f"tenants/{stranger}/documents/{uuid4()}"
+    out = await _unwrap(svc, stranger, own_key, t.A.wrapped_key)
     assert isinstance(out, UnwrapRefused) and out.status in (400, 404)
+    # check 1 runs inside `unwrap`: another tenant's object key never reaches the key service
+    with pytest.raises(KeyContextError, match="tenant_mismatch"):
+        await _unwrap(svc, stranger, t.object_key(t.A), t.A.wrapped_key)
 
 
 async def test_our_own_access_failures_and_an_outage_hold_never_quarantine(token: str) -> None:

@@ -45,6 +45,14 @@ class Settings(PlatformSettings):
     key_service_base_url: str | None = None  # the platform OpenBao (Tender B6; Platform, open)
     key_service_token: SecretStr | None = None  # identity and policy are Platform's (OQ-9)
     key_service_timeout_s: PositiveInt = 5  # key service 5 s (LLD 9)
+    # The transit key that wraps a tenant's data keys. The default is Tender's name, which its test
+    # object is wrapped under; Platform's approved design grants Ingestion decrypt on
+    # `tender-document-{tenant_id}` and refuses `tender-erasure-*`, so production sets this once
+    # Tender and Platform agree (LLD 14.3, docs/open-items/platform.md P5).
+    key_service_key_name: str = "tender-erasure-{tenant_id}"
+    # IAM's address, for the I-17 check before a tenant purge (ID-38): the erase worker's setting
+    # only. The client exists; nothing reads this yet (`erase_should_proceed`, EA-8, is unbuilt).
+    iam_base_url: str | None = None
     domain_profile_base_url: str | None = None
     qdrant_url: str | None = None
     s3_bucket: str | None = None
@@ -60,7 +68,7 @@ class Settings(PlatformSettings):
     # parse.schedule_to_close_s: one budget for every attempt of parse, below workflow.bound_s
     # (ID-39). The number is open (owner); unset means the activity has no budget yet.
     parse_schedule_to_close_s: PositiveInt | None = None
-    parse_start_to_close_s: PositiveInt = 7_200  # one attempt (workers LLD line 505)
+    parse_start_to_close_s: PositiveInt = 7_200  # one attempt (workers LLD §5.6)
     parse_attempts: PositiveInt = 3
 
     dr_mode: bool = False  # ID-24: set by the operator before traffic returns after a restore

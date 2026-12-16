@@ -19,8 +19,10 @@ import httpx
 from fastapicommon.logging import get_logger
 from fastapicommon.logging.sanitize import sanitize_fields
 
+from ingestion.domain.intake_checks import key_is_the_tenants
 from ingestion.domain.key_context import (
     PURPOSE,
+    KeyContextError,
     UnwrapOutcome,
     Unwrapped,
     UnwrapRefused,
@@ -79,7 +81,13 @@ class OpenBaoKeyService:
         event_id: UUID,
         correlation_id: str,
     ) -> UnwrapOutcome:
-        """Raises ``KeyContextError`` when ``object_key`` has no key row id (contract violation)."""
+        """Raises ``KeyContextError`` when ``object_key`` is not the tenant's or has no key row id.
+
+        Intake check 1 (the key is under ``tenants/{tenant}/``, ID-40) runs here too, before the
+        key service is called, so a caller that forgot it cannot unwrap another tenant's key.
+        """
+        if not key_is_the_tenants(tenant_id, object_key):
+            raise KeyContextError("tenant_mismatch")
         context = unwrap_context(tenant_id, object_key)
         path = f"/v1/{self._mount}/decrypt/{self._key_name.format(tenant_id=tenant_id)}"
         key_version = key_version_of(wrapped_data_key)

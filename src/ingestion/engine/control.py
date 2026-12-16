@@ -26,6 +26,7 @@ from ingestion.engine.models import (
 )
 
 _ENDED = (State.PURGED, State.SUPERSEDED)
+_OPEN = (State.RECEIVED, State.PARSING)  # the states with a legal move to quarantined (S-03, S-05)
 _CLASS = {"D": "document", "C": "contract", "P": "platform"}
 
 
@@ -35,7 +36,7 @@ async def _live(ctx: EngineContext, tx: Tx, tenant_id: UUID, version_id: UUID) -
         raise Gone("tenant")
     row = await ctx.versions.get(tx, version_id, lock="FOR UPDATE")
     if row is None or row.state in _ENDED or row.tombstone == "purged":
-        raise Gone(str(version_id))  # a delete only hides (LLD 6.5): the work goes on
+        raise Gone("version")  # a delete only hides (LLD 6.5): the work goes on
     return row
 
 
@@ -45,7 +46,7 @@ async def version_state(ctx: EngineContext, tenant_id: UUID, version_id: UUID) -
     async def work(tx: Tx) -> VersionState:
         row = await ctx.versions.get(tx, version_id)
         if row is None:
-            raise Gone(str(version_id))
+            raise Gone("version")
         return VersionState(
             version_id, row.state.value, row.tombstone, await ctx.holds.hold_reason(tx, version_id),
             row.role_version, row.collection_id is not None,
@@ -186,16 +187,19 @@ async def quarantine_version(
     c = classify(reason, stage, cause)
     letters = REGISTRY[c.reason].classes
     chosen = klass or (_CLASS[next(iter(letters))] if len(letters) == 1 else "platform")
-    head = await ctx.runner.run(tenant_id, lambda tx: _read(ctx, tx, tenant_id, version_id))
-    row, already = head
-    if already is not None:
-        return already
-    await _remove_points(ctx, tenant_id, row)  # Qdrant first, then rows
 
     async def write(tx: Tx) -> Quarantined:
+        # One transaction, one row lock: the state is read, the points are deleted and the state
+        # moves under the same ``FOR UPDATE``. A store that commits ``indexed`` meanwhile waits for
+        # this lock, then finds the version quarantined and stops at its fence.
         locked = await _live(ctx, tx, tenant_id, version_id)
         if locked.state is State.QUARANTINED:
-            return (await _read(ctx, tx, tenant_id, version_id))[1]  # type: ignore[return-value]
+            last = await ctx.intake.last_quarantine(tx, version_id)
+            assert last is not None, "a quarantined version has a quarantine row"
+            return Quarantined(last[0], last[1], last[2], last[3], last[4], True)
+        if locked.state not in _OPEN:
+            raise Gone("version")  # `indexed`: no legal move to quarantined, and its points stay
+        await _remove_points(ctx, tx, tenant_id, locked)  # Qdrant first; a failure rolls this back
         await ctx.erase.delete_chunks(tx, version_id)
         await ctx.versions.move(tx, version_id, locked.state, State.QUARANTINED)
         n = await ctx.intake.insert_quarantine(
@@ -216,27 +220,12 @@ async def quarantine_version(
     return await ctx.runner.run(tenant_id, write)
 
 
-async def _read(
-    ctx: EngineContext, tx: Tx, tenant_id: UUID, version_id: UUID
-) -> tuple[VersionRow, Quarantined | None]:
-    row = await ctx.versions.get(tx, version_id)
-    if row is None or row.state in _ENDED or row.tombstone == "purged":
-        raise Gone(str(version_id))
-    if row.state is State.QUARANTINED:
-        last = await ctx.intake.last_quarantine(tx, version_id)
-        assert last is not None, "a quarantined version has a quarantine row"
-        return row, Quarantined(last[0], last[1], last[2], last[3], last[4], True)
-    return row, None
-
-
-async def _remove_points(ctx: EngineContext, tenant_id: UUID, row: VersionRow) -> None:
+async def _remove_points(ctx: EngineContext, tx: Tx, tenant_id: UUID, row: VersionRow) -> None:
     """Delete the version's points at every generation its rows or placement name."""
     if row.collection_id is None or row.physical_collection is None:
         return  # no placement yet: nothing was written
     assert row.shard_key is not None
-    _, gens = await ctx.runner.run(
-        tenant_id, lambda tx: ctx.erase.scope(tx, row.document_version_id)
-    )
+    _, gens = await ctx.erase.scope(tx, row.document_version_id)
     wanted = gens.get(row.collection_id, set())
     if row.index_generation is not None:
         wanted = {*wanted, row.index_generation}

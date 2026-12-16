@@ -79,7 +79,7 @@ async def erase_version(
     for cid in sorted(cols, key=str):
         found = await rg.placement(tenant_id, cid)
         if not isinstance(found, PlacementFound):
-            raise PlacementUnavailable(f"collection {cid}: {type(found).__name__}")
+            raise PlacementUnavailable(type(found).__name__)
         p = found.placement
         for g in sorted({*gens.get(cid, set()), p.active_index_generation}):
             refs.append(
@@ -94,7 +94,7 @@ async def erase_version(
     async def verify() -> None:  # step 5, run twice: a late attempt can write after the first
         for ref in refs:
             if (n := await index.count_version(ref, version_id)) != 0:
-                raise VerifyFailed(f"collection {ref.collection_id}: {n} points left")
+                raise VerifyFailed(f"{n} points left")
         if (left := await runner.run(tenant_id, lambda tx: erase.rows_left(tx, version_id))) != 0:
             raise VerifyFailed(f"{left} chunk rows left")
 

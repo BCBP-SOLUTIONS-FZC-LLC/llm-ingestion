@@ -31,6 +31,7 @@ numbered set grants on them), with `search_path = ingestion` on the connection. 
 | 0010 | `admitted_at` | admission timestamp, so a version admitted but still `received` counts against its tenant's cap |
 | 0011 | `worker_reads_registry` | the worker role reads the tenant registry (the erase gate) |
 | 0012 | `partition_and_default_grants` | no runtime role holds anything on a `chunk` partition, which also gets row security; `ing_app` loses UPDATE on `erasure_ledger` and `quarantine`; the default privilege that added it is removed |
+| 0013 | `grants_by_name` | `ing_app` gets `document_version` and `chunk` SELECT by name (no change in effect); loses the read view and the sequence default |
 
 Rules for a new migration (see also [`CONTRIBUTING.md`](../CONTRIBUTING.md)):
 

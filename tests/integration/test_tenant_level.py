@@ -36,8 +36,8 @@ from tests.support_stack import (
 pytestmark = pytest.mark.integration
 
 
-async def _one(env: Env, d, query: str, *args):  # type: ignore[no-untyped-def]
-    c = await env.db.connect("ing_app_login")
+async def _one(env: Env, d, query: str, *args, role: str = "ing_app_login"):  # type: ignore[no-untyped-def]
+    c = await env.db.connect(role)
     try:
         async with as_tenant(c, d.tenant):
             return await c.fetch(query, *args)
@@ -65,7 +65,8 @@ async def test_the_sentinel_is_on_chunks_points_and_view_rows_and_never_on_the_v
                       "FROM ingestion.chunk WHERE document_version_id = $1", v)  # fmt: skip
     assert [(r["tender_id"], r["lvl"]) for r in rows] == [(TENANT_WIDE_ID, "TENANT_WIDE")]
     view = await _one(env, d, "SELECT tender_id, collection_id, index_generation, is_current "
-                      "FROM ingestion.v_chunk_read_v1 WHERE chunk_id = $1", f"{v}:0")  # fmt: skip
+                      "FROM ingestion.v_chunk_read_v1 WHERE chunk_id = $1", f"{v}:0",
+                    role="rag_app_login")  # fmt: skip
     assert [(r["tender_id"], r["collection_id"], r["index_generation"], r["is_current"])
             for r in view] == [(TENANT_WIDE_ID, d.collection, d.generation, True)]  # fmt: skip
     token, _ = scope_of(CollectionRef(d.tenant, TENANT_WIDE_ID, d.collection, d.physical,
