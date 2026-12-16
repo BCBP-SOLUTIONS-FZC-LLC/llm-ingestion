@@ -223,7 +223,7 @@ test-ci: test-prereqs stack-up  ## see `make test-prereqs` for what it needs
 test-ci-stack: stack-up  ## unit + integration that need only the stack and R&G's service (what GitHub runs)
 	@[ -x "$(RG_DIR)/.venv/bin/python" ] || { echo "missing: R&G's checkout with its venv at RG_DIR=$(RG_DIR)  ->  make rg-checkout"; exit 1; }
 	@curl -fsS -m 3 http://127.0.0.1:28080/ready >/dev/null 2>&1 || { echo "missing: R&G's service on :28080  ->  make rg-up"; exit 1; }
-	RG_DIR=$(RG_DIR) $(PY) -m pytest -m "integration or not integration" --ignore=tests/peers --ignore=tests/realmodel --cov --cov-report=xml:coverage.xml --cov-report=term
+	RG_DIR=$(RG_DIR) $(PY) -m pytest -m "integration or not integration" --ignore=tests/peers/test_iam_i17.py --ignore=tests/peers/test_iam_swagger.py --ignore=tests/peers/test_key_service.py --ignore=tests/peers/test_client_faults.py --ignore=tests/peers/test_search_through_rg.py --ignore=tests/realmodel --cov --cov-report=xml:coverage.xml --cov-report=term
 
 # Needs RG_DIR: a checkout of R&G whose corpus migrations run first (LLD 4.7).
 # Also needs TENDER_TEST_OBJECT_DIR: Tender's unzipped ingestion-test-object folder (key-backup.txt).
@@ -371,7 +371,7 @@ cover: test-ci
 cover-check: test-ci
 	COVERAGE_THRESHOLD=95 PY=$(PY) bash .github/scripts/coverage-gate.sh
 
-# What GitHub enforces: test-ci-stack, then 93 percent (93.62 measured on 17 December 2026).
+# What GitHub enforces: test-ci-stack, then 93 percent (93.91 measured on 17 December 2026).
 .PHONY: cover-stack
 cover-stack: test-ci-stack
 	COVERAGE_THRESHOLD=93 PY=$(PY) bash .github/scripts/coverage-gate.sh

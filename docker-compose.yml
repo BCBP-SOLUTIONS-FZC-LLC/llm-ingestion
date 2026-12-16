@@ -164,7 +164,7 @@ services:
     restart: "no"
     image: ghcr.io/bcbp-solutions-fzc-llc/iam-org-membership@sha256:762024ec593372dbc5a570f7cc9937375d7737ee3a9461f41d3888605cd6dae1
     ports:
-      - "${ING_IAM_PORT:-28181}:8080"
+      - "127.0.0.1:${ING_IAM_PORT:-28181}:8080"   # loopback only: IAM trusts the identity headers it is sent
     environment:
       APP_ENV: dev
       OTEL_EXPORTER_OTLP_ENDPOINT: none

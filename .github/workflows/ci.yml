@@ -67,6 +67,17 @@ jobs:
       CI_REPO_READ_TOKEN: ${{ secrets.CI_REPO_READ_TOKEN }}
       NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
 
+  # The whole suite, peers included (IAM's real service, R&G's Gateway over a real embedding model,
+  # Tender's test key), at the 95 percent gate of `make cover-check`. Not a required check and not a
+  # dependency of the push job: a missing prerequisite fails only this job, with a message.
+  validate-peers:
+    name: Validate / Peers
+    uses: ./.github/workflows/validate-peers.yml
+    secrets:
+      CI_REPO_READ_TOKEN: ${{ secrets.CI_REPO_READ_TOKEN }}
+      GO_PRIVATE_TOKEN: ${{ secrets.GO_PRIVATE_TOKEN }}
+      TENDER_KEY_BACKUP: ${{ secrets.TENDER_KEY_BACKUP }}
+
   # Lints the Dockerfile first (a hadolint failure never starts the expensive build), then writes
   # every layer to the GHA cache only (nothing is pushed to a registry); trivy and smoke load from
   # it instead of rebuilding.

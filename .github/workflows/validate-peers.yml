@@ -1,0 +1,175 @@
+# Reusable workflow: the whole test suite, peers included (`make test-ci`, the 95 percent gate).
+# Validate / Test runs what needs only the stack and R&G's service. This job adds what a runner has to
+# be given: IAM's real service (its images are private on GHCR), R&G's Gateway over a real embedding
+# model, and Tender's test key. It is not a required check: a missing prerequisite fails it with a
+# message that names what to supply, and the pull request stays mergeable. Called by ci.yml.
+name: Validate / Peers
+
+"on":
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Git ref to check out (leave empty to use the caller ref)'
+        type: string
+        required: false
+        default: ''
+    secrets:
+      CI_REPO_READ_TOKEN:
+        description: 'Reads this repository (github.token is the fallback)'
+        required: false
+      GO_PRIVATE_TOKEN:
+        description: 'Reads llm-retrieval-generation and iam-org-membership, and pulls IAM images from GHCR'
+        required: false
+      TENDER_KEY_BACKUP:
+        description: 'The content of Tender''s key-backup.txt (a test key, 2 KB)'
+        required: false
+    outputs:
+      pct:
+        description: 'Total statement coverage percentage'
+        value: ${{ jobs.peers.outputs.pct }}
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+  # The pins. RG_REF is the full commit of the Makefile's RG_SHA (the first step fails if they differ).
+  # IAM_REF is the commit tests/peers/test_iam_swagger.py reads, 881aac5.
+  RG_REF: c0ca3be686074f2b93128ad593975c7e6b54ccef
+  IAM_REF: 881aac531c0e7ba5820c326a980d73d28e57a2b2
+
+jobs:
+  peers:
+    name: peers
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      pct: ${{ steps.gate.outputs.pct }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+          token: ${{ secrets.CI_REPO_READ_TOKEN || github.token }}
+
+      - name: R&G's pin matches the Makefile
+        run: |
+          short=$(sed -n 's/^RG_SHA *?= *//p' Makefile)
+          case "$RG_REF" in
+            "$short"*) echo "RG_SHORT=$short" >> "$GITHUB_ENV" ;;
+            *) echo "::error::RG_REF in this workflow ($RG_REF) does not start with the Makefile's RG_SHA ($short): change both together"; exit 1 ;;
+          esac
+
+      - name: Prerequisites that only the organisation can supply
+        env:
+          GO_PRIVATE_TOKEN: ${{ secrets.GO_PRIVATE_TOKEN }}
+          TENDER_KEY_BACKUP: ${{ secrets.TENDER_KEY_BACKUP }}
+        run: |
+          fail=0
+          if [ -z "$GO_PRIVATE_TOKEN" ]; then
+            echo "::error::GO_PRIVATE_TOKEN is not set for this repository (it reads R&G and IAM, and pulls IAM's images)."; fail=1
+          fi
+          if [ -z "$TENDER_KEY_BACKUP" ]; then
+            echo "::error::TENDER_KEY_BACKUP is not set: add the content of Tender's key-backup.txt (a test key, 2 KB) as an Actions secret, once Tender agrees."; fail=1
+          fi
+          exit $fail
+
+      # The token goes to these checkout steps only and is not stored (persist-credentials false).
+      - name: Checkout R&G (pinned commit)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: BCBP-SOLUTIONS-FZC-LLC/llm-retrieval-generation
+          ref: ${{ env.RG_REF }}
+          path: .cache/rg-${{ env.RG_SHORT }}
+          persist-credentials: false
+          token: ${{ secrets.GO_PRIVATE_TOKEN }}
+
+      - name: Checkout IAM (pinned commit, for the swagger contract test)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: BCBP-SOLUTIONS-FZC-LLC/iam-org-membership
+          ref: ${{ env.IAM_REF }}
+          path: .cache/iam-org-membership
+          persist-credentials: false
+          token: ${{ secrets.GO_PRIVATE_TOKEN }}
+
+      - name: Tender's test key
+        env:
+          TENDER_KEY_BACKUP: ${{ secrets.TENDER_KEY_BACKUP }}
+        run: |
+          mkdir -p .cache/ingestion-test-object
+          printf '%s' "$TENDER_KEY_BACKUP" > .cache/ingestion-test-object/key-backup.txt
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: '0.13.6'
+          python-version: '3.15.2'
+
+      - name: Install dependencies (uv sync from uv.lock)
+        run: uv sync --locked
+
+      - name: Install R&G's dependencies (its own venv)
+        run: uv sync --locked
+        working-directory: .cache/rg-${{ env.RG_SHORT }}
+
+      - name: Log in to GHCR (IAM's images are private)
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GO_PRIVATE_TOKEN }}
+
+      - name: Start the stack, IAM and R&G's service
+        run: make stack-up iam-up rg-up
+
+      # R&G's own Gateway files: the router, its stub for the task classes we do not use, and Ollama
+      # with the one model Ingestion embeds with. Rerank has no model here, so R&G answers 206 with
+      # a `rerank` marker, which tests/peers/test_search_through_rg.py accepts.
+      - name: Start R&G's Gateway over a real embedding model
+        working-directory: .cache/rg-${{ env.RG_SHORT }}
+        env:
+          # A private-repository runner has 2 CPUs: fewer Ollama threads than cores, as R&G's compose advises,
+          # so that R&G's 300 ms query embed is not starved.
+          RG_OLLAMA_THREADS: '2'
+        run: |
+          docker compose --profile gateway --profile ollama up -d --build --wait model-stub ollama
+          docker compose --profile ollama exec -T ollama ollama pull nomic-embed-text
+          AIGW_CONFIG=aigw-ollama.yaml docker compose --profile gateway --profile ollama up -d --force-recreate agent-router
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -m 20 -X POST http://127.0.0.1:1975/v1/embeddings \
+              -H 'content-type: application/json' -H 'x-tenant-id: 00000000-0000-7000-8000-000000000001' -H 'x-payer: platform' \
+              -d '{"model":"embed","input":["warm up"]}') || code=000
+            [ "$code" = 200 ] && { echo "Gateway embeds (200) after $((i*5)) s"; exit 0; }
+            sleep 5
+          done
+          echo "::error::the Gateway did not answer an embed with 200 (last: $code)"; docker compose logs --tail 40 agent-router ollama; exit 1
+
+      - name: Tests, everything (coverage)
+        env:
+          IAM_REPO_DIR: ${{ github.workspace }}/.cache/iam-org-membership
+        run: make test-ci
+
+      - name: Coverage gate (everything)
+        id: gate
+        env:
+          COVERAGE_THRESHOLD: 95  # the same gate as `make cover-check`; 98.3% on macOS, 17 December 2026
+        run: bash .github/scripts/coverage-gate.sh
+
+      - name: What was running, if the tests failed
+        if: failure()
+        run: |
+          docker ps -a --format '{{.Names}} {{.Status}}' || true
+          tail -n 60 .local/rg-service.log || true
+          docker compose -f docker-compose.yml --profile iam logs --tail 30 iam-org-membership || true
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage-report-peers-${{ github.sha }}
+          path: coverage.xml
+          if-no-files-found: ignore
+          retention-days: 30
