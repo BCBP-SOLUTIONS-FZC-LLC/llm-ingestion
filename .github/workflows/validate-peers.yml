@@ -106,35 +106,44 @@ jobs:
           printf '%s' "$TENDER_KEY_BACKUP" > .cache/ingestion-test-object/key-backup.txt
 
       # IAM's two images are private. They are pulled here, by the digests listed in this step (not through
-      # the compose file, which a pull request can change), and the login is removed before any step that
-      # runs repository code (uv sync, make, pytest, R&G's service): nothing on disk holds a credential
-      # while that code runs. The job token goes first; GO_PRIVATE_TOKEN only if the packages have not
-      # granted this repository access.
-      - name: Pull IAM's images by digest, then log out of GHCR
+      # the compose file, which a pull request can change). The login lives in a throwaway Docker config
+      # that is deleted when the step ends, so the default config is never touched and nothing on disk
+      # holds a credential while repository code runs (uv sync, make, pytest, R&G's service). The job
+      # token goes first; GO_PRIVATE_TOKEN only if the packages have not granted this repository access.
+      - name: Pull IAM's images by digest (login in a temporary Docker config)
         env:
           JOB_TOKEN: ${{ github.token }}
           GO_PRIVATE_TOKEN: ${{ secrets.GO_PRIVATE_TOKEN }}
         run: |
           set -euo pipefail
+          DOCKER_CONFIG="$(mktemp -d)"; export DOCKER_CONFIG
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
           images="iam-org-membership@sha256:762024ec593372dbc5a570f7cc9937375d7737ee3a9461f41d3888605cd6dae1 iam-catalog-admin@sha256:b78ede33e727a25cd858842685499eab35152eed57b079c7f7e0e5bf4c5acf54"
           for img in $images; do
             grep -q "ghcr.io/bcbp-solutions-fzc-llc/$img" docker-compose.yml \
               || { echo "::error::$img is not the digest in docker-compose.yml: change both together"; exit 1; }
           done
+          # Docker's own message is printed when a token is refused (it never contains the token), so a
+          # failure says whether the login or one named package was denied.
           pull_all() {
-            printf '%s' "$1" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin > /dev/null 2>&1 || return 1
-            for img in $images; do docker pull --platform linux/amd64 "ghcr.io/bcbp-solutions-fzc-llc/$img" > /dev/null 2>&1 || return 1; done
+            local who="$2" out
+            if ! out=$(printf '%s' "$1" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin 2>&1); then
+              echo "login with $who was refused: $(printf '%s' "$out" | tail -n 2 | tr '\n' ' ')"; return 1
+            fi
+            for img in $images; do
+              if ! out=$(docker pull --platform linux/amd64 "ghcr.io/bcbp-solutions-fzc-llc/$img" 2>&1); then
+                echo "pull of ${img%%@*} with $who was refused: $(printf '%s' "$out" | tail -n 2 | tr '\n' ' ')"; return 1
+              fi
+            done
           }
-          if pull_all "$JOB_TOKEN"; then
+          if pull_all "$JOB_TOKEN" "the job token"; then
             echo "pulled with the job token"
-          elif pull_all "$GO_PRIVATE_TOKEN"; then
+          elif pull_all "$GO_PRIVATE_TOKEN" "GO_PRIVATE_TOKEN"; then
             echo "::notice::pulled with GO_PRIVATE_TOKEN. For a narrower credential, give llm-ingestion access to the two packages (package settings, Manage Actions access) and the job token will be enough."
           else
             echo "::error::could not pull IAM's images with the job token or GO_PRIVATE_TOKEN: grant this repository access to the packages iam-org-membership and iam-catalog-admin, or give GO_PRIVATE_TOKEN read:packages."
-            docker logout ghcr.io > /dev/null 2>&1 || true
             exit 1
           fi
-          docker logout ghcr.io
 
       - name: Set up uv
         uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
@@ -149,8 +158,22 @@ jobs:
         run: uv sync --locked
         working-directory: .cache/rg-${{ env.RG_SHORT }}
 
+      # Docker Hub answered some of these pulls with 429 (rate limit on its token endpoint) or "authentication
+      # required": runners share IP addresses. Pulls are retried with growing waits, and which registries the
+      # default Docker config holds credentials for is printed (hostnames only, never values).
       - name: Start the stack, IAM and R&G's service
-        run: make stack-up iam-up rg-up
+        run: |
+          python3 - <<'PY'
+          import json, os
+          try:
+              c = json.load(open(os.path.expanduser("~/.docker/config.json")))
+              print("docker config: keys", sorted(c), "| auths for", sorted(c.get("auths", {})), "| credsStore", c.get("credsStore"), "| credHelpers", sorted(c.get("credHelpers", {})))
+          except Exception as e:
+              print("docker config:", type(e).__name__)
+          PY
+          retry() { local n; for n in 1 2 3 4 5; do "$@" && return 0; echo "::warning::attempt $n of '$*' failed (Docker Hub rate limit?): waiting $((n*30)) s"; sleep $((n*30)); done; return 1; }
+          retry docker compose -f docker-compose.yml --profile iam pull postgres pgbouncer valkey openbao qdrant iam-postgres iam-valkey iam-floci
+          make stack-up iam-up rg-up
 
       # R&G's own Gateway files: the router, its stub for the task classes we do not use, and Ollama
       # with the one model Ingestion embeds with. Rerank has no model here, so R&G answers 206 with
@@ -162,8 +185,9 @@ jobs:
           # so that R&G's 300 ms query embed is not starved.
           RG_OLLAMA_THREADS: '2'
         run: |
-          docker compose --profile gateway --profile ollama up -d --build --wait model-stub ollama
-          docker compose --profile ollama exec -T ollama ollama pull nomic-embed-text
+          retry() { local n; for n in 1 2 3 4 5; do "$@" && return 0; echo "::warning::attempt $n of '$*' failed (registry rate limit?): waiting $((n*30)) s"; sleep $((n*30)); done; return 1; }
+          retry docker compose --profile gateway --profile ollama up -d --build --wait model-stub ollama
+          retry docker compose --profile ollama exec -T ollama ollama pull nomic-embed-text
           AIGW_CONFIG=aigw-ollama.yaml docker compose --profile gateway --profile ollama up -d --force-recreate agent-router
           for i in $(seq 1 60); do
             code=$(curl -s -o /dev/null -w '%{http_code}' -m 20 -X POST http://127.0.0.1:1975/v1/embeddings \
