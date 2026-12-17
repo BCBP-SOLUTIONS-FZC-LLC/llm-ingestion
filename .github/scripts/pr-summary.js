@@ -9,61 +9,50 @@ function icon(r) {
   return '❌';
 }
 
-const coveragePct = needs['validate-test']?.outputs?.pct;
+// The coverage shown is the whole suite's (the number `make test-ci` prints on a developer machine),
+// measured by `Validate / Peers`. `Validate / Test` measures the smaller tier that needs no peer.
 const peers = needs['validate-peers'];
 const peersPct = peers?.outputs?.pct;
-const STACK = 'Coverage, stack tier (gate 93%)';
-const WHOLE = 'Coverage, whole suite with peers (gate 95%)';
+const stackPct = needs['validate-test']?.outputs?.pct;
+const COVERAGE = 'Coverage (whole suite, gate 95%)';
 
-// Required checks: they decide the headline. `Validate / Peers` is not required: it is shown, and a
-// note says so when it did not pass (or is still running; a second job updates this comment).
+// Required checks: they alone decide the headline. `Validate / Peers` is not a required check.
 const rows = [
   ['Tests (unit, integration and e2e)', 'validate-test'],
-  [STACK,                           'validate-test'],
-  ['Code quality',                  'validate-quality'],
-  ['OWASP dependency check',        'validate-dependencies'],
-  ['Image build',                   'build-image'],
-  ['Trivy CVE scan',                'trivy'],
-  ['Smoke tests',                   'smoke'],
+  [COVERAGE,                            'validate-peers'],
+  ['Code quality',                      'validate-quality'],
+  ['OWASP dependency check',            'validate-dependencies'],
+  ['Image build',                       'build-image'],
+  ['Trivy CVE scan',                    'trivy'],
+  ['Smoke tests',                       'smoke'],
 ];
-
-function line(label, r, value) {
-  return '| ' + icon(r) + ' | ' + label + ' | ' + value + ' |';
-}
 
 const table = rows
   .map(function (row) {
     const label = row[0];
     const key   = row[1];
     const r     = needs[key]?.result || 'skipped';
-    const value = (label === STACK && coveragePct)
-      ? parseFloat(coveragePct).toFixed(1) + '%'
+    const value = (label === COVERAGE && r === 'success' && peersPct)
+      ? parseFloat(peersPct).toFixed(1) + '%'
       : '`' + r + '`';
-    return line(label, r, value);
+    return '| ' + icon(r) + ' | ' + label + ' | ' + value + ' |';
   })
-  .concat([
-    peers === undefined
-      ? '| ⏳ | ' + WHOLE + ' | `running` |'
-      : line(WHOLE, peers.result,
-          (peers.result === 'success' && peersPct)
-            ? parseFloat(peersPct).toFixed(1) + '%'
-            : '`' + peers.result + '`'),
-  ])
   .join('\n');
 
-const allPassed = rows.every(function (row) {
+const requiredRows = rows.filter(function (row) { return row[1] !== 'validate-peers'; });
+const allPassed = requiredRows.every(function (row) {
   return needs[row[1]]?.result === 'success';
 });
 const headline = allPassed
   ? '✅ All checks passed — ready to merge'
   : '❌ Some checks failed';
 
-const note =
-  peers === undefined
-    ? '⏳ `Validate / Peers` (the whole suite; not a required check) is still running: this comment updates when it finishes.'
-    : peers.result === 'success'
-      ? ''
-      : 'ℹ️ `Validate / Peers` (the whole suite; not a required check) did not pass: see its log.';
+const note = peers?.result === 'success'
+  ? ''
+  : 'ℹ️ `Validate / Peers` (the whole suite; not a required check) did not pass, so the whole-suite coverage is missing' +
+    (stackPct
+      ? '; the tier that needs no peer measured ' + parseFloat(stackPct).toFixed(1) + '% (gate 93%).'
+      : '.');
 
 const marker = '<!-- ci-pr-summary -->';
 const body = [
