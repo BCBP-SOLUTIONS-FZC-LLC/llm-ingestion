@@ -517,3 +517,21 @@ class Holds(Protocol):
     async def state(self, tx: Tx, version_id: UUID) -> str | None:
         """The version's state, or None."""
         ...
+
+
+class Observer(Protocol):
+    """What the engine reports for metrics (LLD 15.2). The adapter is in ``infrastructure``."""
+
+    def quarantined(self, reason: str, klass: str) -> None:
+        """A version was quarantined and the transaction committed (never for a repeat).
+
+        ``reason`` and ``klass`` come from the closed lists of LLD 22.2, never an id.
+        """
+        ...
+
+
+class NullObserver:
+    """Reports nothing: the default when metrics are off."""
+
+    def quarantined(self, reason: str, klass: str) -> None:
+        """No-op."""

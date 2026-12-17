@@ -9,6 +9,8 @@ from ingestion.application.ports import (
     EventOutbox,
     Holds,
     IntakeRepo,
+    NullObserver,
+    Observer,
     TxRunner,
     VectorIndex,
     VersionErase,
@@ -28,3 +30,4 @@ class EngineContext:
     index: VectorIndex
     outbox: EventOutbox
     resolver: CollectionResolver
+    observer: Observer = NullObserver()

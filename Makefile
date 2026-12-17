@@ -113,6 +113,9 @@ help:
 	@echo "  make cover           - unit + integration coverage summary (same run as test-ci)"
 	@echo "  make cover-check     - test-ci, then enforce 95 percent over unit and integration together"
 	@echo "  make cover-stack     - test-ci-stack, then enforce 93 percent (what GitHub enforces)"
+	@echo "  make metrics-lint    - the platform metrics linter over real scrapes (CI-6)"
+	@echo "  make metrics-inventory - regenerate the platform metrics inventory from the pinned registry"
+	@echo "  make tracker-status  - refresh the generated status section of docs/build-tracker.md"
 	@echo "  make cover-unit      - test-ci-unit, then the quick unit-tier floor (67 percent)"
 	@echo "  make ci              - lock-check + fmt-check + lint + typecheck + rls-check + route-check + error-contract-check + test + build"
 	@echo "  make ci-full         - ci + cover-check (95 percent over unit and integration)"
@@ -236,6 +239,16 @@ test-integration: test-prereqs stack-up  ## see `make test-prereqs` for what it 
 .PHONY: test-e2e
 test-e2e:  ## the real app over real Postgres
 	$(MAKE) test-integration INTEGRATION_PATHS=tests/e2e
+
+# The Enterprise Platform Observability Standard (CI-6): the platform's own linter over real scrapes
+# of the API and of the engine under the workers' identity. Needs the stack and R&G's service.
+.PHONY: metrics-lint
+metrics-lint:  ## the platform metrics linter over real scrapes (needs the stack and R&G's service)
+	$(MAKE) test-integration INTEGRATION_PATHS=tests/e2e/test_metrics_lint.py
+
+.PHONY: metrics-inventory
+metrics-inventory:  ## regenerate docs/observability/platform-observability-inventory.md from the pinned registry
+	.venv/bin/fastapicommon-metricslint inventory -o docs/observability/platform-observability-inventory.md
 
 .PHONY: test-peers
 test-peers:  ## our clients against the real peers; a failure is a finding, not a bug to hide
@@ -377,6 +390,11 @@ cover-stack: test-ci-stack
 	COVERAGE_THRESHOLD=93 PY=$(PY) bash .github/scripts/coverage-gate.sh
 
 # The quick unit-tier floor of .github/scripts/coverage-gate.sh, with no Docker.
+# Refresh the generated status block at the top of docs/build-tracker.md (rows, tests, LLD registers).
+.PHONY: tracker-status
+tracker-status:  ## refresh the generated status section of docs/build-tracker.md
+	$(PY) scripts/tracker_status.py
+
 .PHONY: cover-unit
 cover-unit: test-ci-unit
 	PY=$(PY) bash .github/scripts/coverage-gate.sh

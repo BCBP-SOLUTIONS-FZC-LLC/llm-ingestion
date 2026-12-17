@@ -82,3 +82,17 @@ def test_the_key_version_is_read_from_the_wrapped_key_and_access_denied_is_not_r
     )  # Platform: park, long backoff, alert
     for cause in ("unreachable", "status_503", "status_429", "status_500"):
         assert UnwrapUnavailable(cause).retryable is True
+
+
+def test_a_refused_credential_is_the_exempt_hold_and_an_outage_is_not() -> None:
+    """ID-36: ``access_denied`` parks and alerts (never ``hold_timeout``); an outage is bounded."""
+    from ingestion.domain.reasons import EXEMPT_FROM_LIVENESS, HoldReason
+
+    denied = UnwrapUnavailable("access_denied")
+    assert denied.hold_reason == HoldReason.KEY_ACCESS_DENIED.value
+    assert HoldReason.KEY_ACCESS_DENIED in EXEMPT_FROM_LIVENESS
+    for status in (500, 502, 503, 429):
+        outcome = classify_unwrap(status, None)
+        assert isinstance(outcome, UnwrapUnavailable)
+        assert outcome.hold_reason == HoldReason.KEY_SERVICE_UNAVAILABLE.value
+    assert HoldReason.KEY_SERVICE_UNAVAILABLE not in EXEMPT_FROM_LIVENESS
