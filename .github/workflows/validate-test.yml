@@ -1,0 +1,122 @@
+# Reusable workflow: test gate.
+# Unit, architecture, integration and e2e tests in one coverage run, on the real containers of
+# docker-compose.yml (Postgres, PgBouncer, Valkey, OpenBao, Qdrant) and R&G's real service, started
+# from R&G's pinned commit. The tests that need a peer GitHub does not have (IAM's image, the
+# Gateway's models, Tender's test object: tests/peers, tests/realmodel) run on a developer
+# machine (`make ci-full`, 95 percent). Called by ci.yml.
+name: Validate / Test
+
+"on":
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Git ref to check out (leave empty to use the caller ref)'
+        type: string
+        required: false
+        default: ''
+    secrets:
+      # Callers pass these explicitly: no `secrets: inherit`, so PR test code never runs with
+      # other secrets in scope.
+      CI_REPO_READ_TOKEN:
+        description: 'Reads this repository (github.token is the fallback)'
+        required: false
+      GO_PRIVATE_TOKEN:
+        description: 'Reads llm-retrieval-generation (private); used by one checkout step only'
+        required: false
+    outputs:
+      pct:
+        description: 'Total statement coverage percentage'
+        value: ${{ jobs.test.outputs.pct }}
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+  # R&G's pin: the full commit of the Makefile's RG_SHA. The first step fails if they differ.
+  RG_REF: c0ca3be686074f2b93128ad593975c7e6b54ccef
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      pct: ${{ steps.gate.outputs.pct }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+          token: ${{ secrets.CI_REPO_READ_TOKEN || github.token }}
+
+      - name: R&G's pin matches the Makefile
+        run: |
+          short=$(sed -n 's/^RG_SHA *?= *//p' Makefile)
+          case "$RG_REF" in
+            "$short"*) echo "RG_SHORT=$short" >> "$GITHUB_ENV" ;;
+            *) echo "::error::RG_REF in this workflow ($RG_REF) does not start with the Makefile's RG_SHA ($short): change both together"; exit 1 ;;
+          esac
+
+      - name: Token to read R&G is available
+        env:
+          GO_PRIVATE_TOKEN: ${{ secrets.GO_PRIVATE_TOKEN }}
+        run: |
+          if [ -z "$GO_PRIVATE_TOKEN" ]; then
+            echo "::error::GO_PRIVATE_TOKEN is not set for this repository. An organisation admin adds llm-ingestion to the secret's repository access (Settings, Secrets and variables, Actions)."
+            exit 1
+          fi
+
+      # The token goes to this step only, and is not stored (persist-credentials false): the steps
+      # that run code, including R&G's, never see it.
+      - name: Checkout R&G (pinned commit)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: BCBP-SOLUTIONS-FZC-LLC/llm-retrieval-generation
+          ref: ${{ env.RG_REF }}
+          path: .cache/rg-${{ env.RG_SHORT }}
+          persist-credentials: false
+          token: ${{ secrets.GO_PRIVATE_TOKEN }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          version: '0.13.6'
+          python-version: '3.15.2'
+
+      # All deps (incl. platform-* packages) come from public PyPI: no private
+      # credential, which PR test code could otherwise read.
+      - name: Install dependencies (uv sync from uv.lock)
+        run: uv sync --locked
+
+      - name: Install R&G's dependencies (its own venv)
+        run: uv sync --locked
+        working-directory: .cache/rg-${{ env.RG_SHORT }}
+
+      - name: Start the stack and R&G's service
+        run: make stack-up rg-up
+
+      - name: Tests, unit, architecture and integration (coverage)
+        run: make test-ci-stack
+
+      - name: Coverage gate (stack tier)
+        id: gate
+        env:
+          COVERAGE_THRESHOLD: 93  # unit + integration + e2e without the five peer test files and realmodel: 93.91% on macOS, 17 December 2026; the peers add four more points: `Validate / Peers` runs them on GitHub at 95, `make cover-check` on a developer machine. Raise it when GitHub's own number allows
+        run: bash .github/scripts/coverage-gate.sh
+
+      - name: What was running, if the tests failed
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml ps || true
+          tail -n 60 .local/rg-service.log || true
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage-report-${{ github.sha }}
+          path: coverage.xml
+          if-no-files-found: ignore
+          retention-days: 30

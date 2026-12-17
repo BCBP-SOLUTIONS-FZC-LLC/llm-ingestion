@@ -1,0 +1,3 @@
+# Accepted findings for the image CVE gate (`make trivy`, release.yml). Each line needs a reason and
+# an expiry, so it is reviewed again instead of living forever. Format: `<id> exp:<date>`.
+# None today.

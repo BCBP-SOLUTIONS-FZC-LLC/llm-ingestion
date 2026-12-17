@@ -1,0 +1,212 @@
+# Local real infrastructure for the Ingestion Service (`make stack-up`). Real images only.
+# Sits beside R&G's stack: own project name and own host ports (R&G uses 5535/5536/6335/6336/6381).
+name: ingestion-dev
+
+services:
+  postgres:
+    image: postgres:19-alpine@sha256:5486f5ec5895b1865a92723024e364ed90d09f3def5380251a0523df50608baa
+    environment:
+      POSTGRES_USER: ing_admin          # superuser: migrations (DDL) connect as this, direct
+      POSTGRES_PASSWORD: devpassword
+      POSTGRES_DB: llm_corpus
+    ports:
+      - "${ING_PG_PORT:-25435}:5432"
+    volumes:
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ing_admin -d llm_corpus"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Transaction-mode pooler (LLD RLS-3). App DSNs go through it, migration DSNs do not.
+  pgbouncer:
+    image: edoburu/pgbouncer@sha256:8638aa563607256d3c7440437534195f1066a92b68015d89ae9d6b935b444a6d
+    ports:
+      - "${ING_PGBOUNCER_PORT:-25536}:5432"
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: ing_app_login
+      DB_PASSWORD: devpassword
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: "100"
+      DEFAULT_POOL_SIZE: "10"
+      AUTH_TYPE: scram-sha-256
+      IGNORE_STARTUP_PARAMETERS: extra_float_digits
+      SERVER_TLS_SSLMODE: disable
+    volumes:
+      - ./deploy/pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  valkey:
+    image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
+    ports:
+      - "${ING_VALKEY_PORT:-26381}:6379"
+
+  # Real OpenBao in dev mode: the key service's transit engine (Tender B1, B6). Dev mode is for this
+  # local test stack only. The test fixture restores Tender's test key and makes a decrypt-only token.
+  openbao:
+    image: openbao/openbao:2.7.3@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9
+    command: ["server", "-dev"]
+    cap_add: ["IPC_LOCK"]
+    environment:
+      BAO_DEV_ROOT_TOKEN_ID: ing-dev-root
+      BAO_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+    ports:
+      - "${ING_OPENBAO_PORT:-28200}:8200"
+    healthcheck:
+      test: ["CMD", "bao", "status", "-address=http://127.0.0.1:8200"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  qdrant:
+    image: qdrant/qdrant:v1.20.3@sha256:688a2aad51c5d5321b475f797ba54d706c712988b80a20d4a56bc70b321f3649
+    # One-node cluster: custom-sharded collections need cluster mode (as in R&G's stack).
+    environment:
+      QDRANT__CLUSTER__ENABLED: "true"
+    command: ["./entrypoint.sh", "--uri", "http://127.0.0.1:6335"]
+    ports:
+      - "${ING_QDRANT_REST_PORT:-26335}:6333"
+      - "${ING_QDRANT_GRPC_PORT:-26336}:6334"
+
+  # ================================================================================================
+  # --- opt-in: `make iam-up` (compose profile `iam`): IAM's REAL org-membership service ------------
+  # The Ingestion Service calls IAM's I-17 (`plan-context`) before a tenant purge (LLD ID-38). These
+  # are the images IAM publishes, pinned by digest as in llm-retrieval-generation's `peers` profile
+  # (deploy/iam/README.md), on their own Postgres 17, Valkey and floci. The images are private on GHCR
+  # and publish linux/amd64 only. Nothing here is shared with the services above.
+  # ================================================================================================
+  iam-postgres:
+    profiles: ["iam"]
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: devpassword
+    volumes:
+      - ./deploy/iam/init/00-databases.sh:/docker-entrypoint-initdb.d/00-databases.sh:ro
+      - ./deploy/iam/vendor:/peers/vendor:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d catalog_admin"]   # catalog_admin is the last thing the init creates
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  iam-valkey:
+    profiles: ["iam"]
+    image: valkey/valkey:9.2-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  iam-floci:
+    profiles: ["iam"]
+    image: floci/floci:2.1.0-compat@sha256:bb98b11f837bdacdda21ce6635a0773509e50aa471c35be9332a9efef502127c
+    environment:
+      FLOCI_DEFAULT_REGION: ap-south-1
+      FLOCI_DEFAULT_ACCOUNT_ID: "000000000000"
+      FLOCI_HOSTNAME: iam-floci
+      FLOCI_INIT_HOOKS_TIMEOUT_SECONDS: "300"
+    volumes:
+      - ./deploy/iam/init/00-floci.sh:/etc/floci/init/ready.d/00-floci.sh:ro
+      - ./deploy/iam/vendor:/peers/vendor:ro
+    healthcheck:
+      # The last resources of the last hook: both Glue schemas of iam-catalog-admin.
+      test: ["CMD-SHELL", "aws --region ap-south-1 glue list-schemas --registry-id RegistryName=iam-catalog-events --query 'length(Schemas)' --output text | grep -qx 2"]
+      interval: 5s
+      timeout: 10s
+      retries: 40
+      start_period: 10s
+
+  # iam-catalog-admin @ 6d8a202 (image :main); migrates itself on start. iam-org-membership needs it.
+  iam-catalog-admin:
+    profiles: ["iam"]
+    platform: linux/amd64
+    restart: "no"
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-catalog-admin@sha256:b78ede33e727a25cd858842685499eab35152eed57b079c7f7e0e5bf4c5acf54
+    environment:
+      APP_ENV: dev
+      APP_NAME: iam-catalog-admin
+      OBSERVABILITY_DOMAIN: iam
+      APP_PORT: "8080"
+      METRICS_PORT: "9090"
+      SHUTDOWN_DELAY: 1s
+      PG_HOST: iam-postgres
+      PG_PORT: "5432"
+      PG_USER: catalog_admin_app
+      PG_PASSWORD: changeme
+      PG_DBNAME: catalog_admin
+      PG_SSLMODE: disable
+      PG_MAX_CONNS: "10"
+      PG_BOUNCER_MODE: "false"
+      VALKEY_URL: iam-valkey:6379
+      CATALOG_SNS_TOPIC_ARN: arn:aws:sns:ap-south-1:000000000000:iam-catalog-events
+      GLUE_REGISTRY_NAME: iam-catalog-events
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL: http://iam-floci:4566
+      OTEL_TRACES_EXPORTER: none
+    depends_on:
+      iam-postgres: {condition: service_healthy}
+      iam-valkey: {condition: service_healthy}
+      iam-floci: {condition: service_healthy}
+
+  # iam-org-membership @ d29eb10 (image :main): the service whose I-17 route the purge gate calls.
+  iam-org-membership:
+    profiles: ["iam"]
+    platform: linux/amd64
+    restart: "no"
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-org-membership@sha256:762024ec593372dbc5a570f7cc9937375d7737ee3a9461f41d3888605cd6dae1
+    ports:
+      - "127.0.0.1:${ING_IAM_PORT:-28181}:8080"   # loopback only: IAM trusts the identity headers it is sent
+    environment:
+      APP_ENV: dev
+      OTEL_EXPORTER_OTLP_ENDPOINT: none
+      OBSERVABILITY_DOMAIN: iam
+      APP_PORT: "8080"
+      METRICS_PORT: "9090"
+      APP_NAME: iam-org-membership
+      # Direct to Postgres (IAM's own composes put a pgbouncer in front; not reproduced here).
+      PG_HOST: iam-postgres
+      PG_PORT: "5432"
+      PG_USER: org_membership_app
+      PG_PASSWORD: devpassword
+      PG_DBNAME: org_membership
+      PG_SSLMODE: disable
+      PG_MAX_CONNS: "20"
+      PG_MIN_CONNS: "0"
+      PG_BOUNCER_MODE: "false"
+      MIGRATION_DATABASE_URL: postgres://org_membership_migrator:devpassword@iam-postgres:5432/org_membership?sslmode=disable
+      SYSTEM_DATABASE_URL: postgres://org_membership_migrator:devpassword@iam-postgres:5432/org_membership?sslmode=disable
+      CATALOG_ADMIN_BASE_URL: http://iam-catalog-admin:8080
+      VALKEY_URL: iam-valkey:6379
+      SNS_TOPIC_MEMBERSHIP_ARN: arn:aws:sns:ap-south-1:000000000000:iam-membership-events
+      SNS_TOPIC_TENANT_ARN: arn:aws:sns:ap-south-1:000000000000:iam-tenant-events
+      SQS_TENANT_ORGM_QUEUE_URL: http://iam-floci:4566/000000000000/tenant-orgm-q
+      SQS_BILLING_ORGM_QUEUE_URL: http://iam-floci:4566/000000000000/billing-orgm-q
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL: http://iam-floci:4566
+      GLUE_REGISTRY_MEMBERSHIP_NAME: iam-membership-events
+      GLUE_REGISTRY_MEMBERSHIP_ARN: arn:aws:glue:ap-south-1:000000000000:registry/iam-membership-events
+      GLUE_REGISTRY_TENANT_NAME: iam-tenant-events
+      GLUE_REGISTRY_TENANT_ARN: arn:aws:glue:ap-south-1:000000000000:registry/iam-tenant-events
+      OUTBOX_POLL_INTERVAL: 500ms
+      OUTBOX_BATCH_SIZE: "50"
+      OUTBOX_MAX_ATTEMPTS: "5"
+      OUTBOX_DRAIN_TIMEOUT: 30s
+      OUTBOX_PUBLISH_CONCURRENCY: "4"
+      OUTBOX_PUBLISH_TIMEOUT: 10s
+      OUTBOX_STARTUP_JITTER: 2s
+    depends_on:
+      iam-postgres: {condition: service_healthy}
+      iam-valkey: {condition: service_healthy}
+      iam-floci: {condition: service_healthy}
+      iam-catalog-admin: {condition: service_started}

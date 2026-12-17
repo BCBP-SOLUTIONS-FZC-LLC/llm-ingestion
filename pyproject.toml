@@ -1,0 +1,69 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "llm-ingestion"
+version = "0.1.0"
+description = "LLM Ingestion Service (LLD: docs/lld/llm-ingestion-lld.md)"
+requires-python = ">=3.15"
+dependencies = [
+    "platform-fastapicommon>=0.9.0,<0.10",
+    "pgcommon[fastapi,structlog]>=0.5.0,<0.6",
+    "eventcommon>=0.7.0,<0.8",
+    "fastapi>=0.115.10",
+    "uvicorn>=0.29",
+    "pydantic-settings>=2.2",
+    "qdrant-client>=1.9",
+    "httpx>=0.27",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "pytest-cov>=5.0",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "pyyaml>=6",
+    "jsonschema>=4.26.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ingestion", "src/langconfig"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+addopts = "-m 'not integration'"
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
+markers = [
+    "integration: needs the real containers (`make stack-up`) or a checkout of a peer repository; skipped by default, run with `make test-integration`",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py315"
+src = ["src", "tests"]
+# Vendored byte for byte from R&G (src/VENDORED.md); never reformatted here.
+extend-exclude = ["src/ingestion/corpusscope", "src/langconfig"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "D", "ANN"]
+ignore = ["D105", "D107", "D203", "D213", "D401", "ANN401"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "ANN", "E501"]
+
+[tool.mypy]
+python_version = "3.15"
+strict = true
+mypy_path = "src"
+packages = ["ingestion", "langconfig"]
+
+[tool.coverage.run]
+source = ["src"]
+# Vendored byte for byte from R&G (src/VENDORED.md): R&G measures and owns its tests.
+omit = ["src/ingestion/corpusscope/*", "src/langconfig/*"]

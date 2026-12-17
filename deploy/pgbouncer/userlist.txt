@@ -1,0 +1,4 @@
+"ing_app_login" "devpassword"
+"ing_activity_login" "devpassword"
+"rag_app_login" "devpassword"
+"rag_activity_login" "devpassword"

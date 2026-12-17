@@ -1,6 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "urn:llm-ingestion:event:TenderRestricted",
+  "title": "TenderRestricted",
   "type": "object",
   "additionalProperties": true,
   "required": [
