@@ -37,6 +37,7 @@ class HoldReason(StrEnum):
     RG_UNAVAILABLE = "rg_unavailable"
     SCOPE_STORE_UNAVAILABLE = "scope_store_unavailable"
     KEY_SERVICE_UNAVAILABLE = "key_service_unavailable"
+    KEY_ACCESS_DENIED = "key_access_denied"
     SOURCE_THROTTLED = "source_throttled"
     OCR_UNAVAILABLE = "ocr_unavailable"
     GATEWAY_QUOTA = "gateway_quota"
@@ -54,6 +55,7 @@ EXEMPT_FROM_LIVENESS = frozenset(
         HoldReason.COLLECTION_FROZEN,
         HoldReason.TENANT_COLLECTION_UNRESOLVED,
         HoldReason.ADMISSION,
+        HoldReason.KEY_ACCESS_DENIED,
     }
 )
 """Holds not counted against the liveness bound (ST-2, ID-23, ID-36)."""

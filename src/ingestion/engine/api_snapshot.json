@@ -32,7 +32,8 @@
         "erase": "VersionErase",
         "index": "VectorIndex",
         "outbox": "EventOutbox",
-        "resolver": "CollectionResolver"
+        "resolver": "CollectionResolver",
+        "observer": "Observer"
       }
     },
     "Gone": {

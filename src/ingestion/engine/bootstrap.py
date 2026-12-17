@@ -13,6 +13,7 @@ from pgcommon import Pool
 
 from ingestion.engine.context import EngineContext
 from ingestion.infrastructure.config import ConfigError, Settings
+from ingestion.infrastructure.observability.metrics import PrometheusObserver
 from ingestion.infrastructure.outbox import PgOutbox
 from ingestion.infrastructure.pools import create_pool
 from ingestion.infrastructure.postgres.erase import PgVersionErase
@@ -41,7 +42,12 @@ class Engine:
 
 
 async def build(settings: Settings) -> Engine:
-    """Open the stores named by ``settings``; refuses to start without them (CFG-1)."""
+    """Open the stores named by ``settings``; refuses to start without them (CFG-1).
+
+    The observer registers the engine's Tier 3 collectors on the platform registry, so a process
+    that wants them calls ``fastapicommon``'s ``init_metrics`` first (with its own identity: the
+    prefix follows it). Without that the observer reports nothing and the engine works as before.
+    """
     if not settings.database_url or not settings.qdrant_url or not settings.rg_base_url:
         raise ConfigError(
             "DATABASE_URL, QDRANT_URL and RG_BASE_URL are required to build the engine"
@@ -51,6 +57,6 @@ async def build(settings: Settings) -> Engine:
     rg = RgClient(settings.rg_base_url, settings.rg_timeout_s)
     ctx = EngineContext(
         PgTxRunner(pool), PgVersions(), PgHolds(), PgIntake(), PgVersionErase(),
-        index, PgOutbox(), rg,
+        index, PgOutbox(), rg, PrometheusObserver(),
     )  # fmt: skip
     return Engine(ctx, pool, close_qdrant, rg)

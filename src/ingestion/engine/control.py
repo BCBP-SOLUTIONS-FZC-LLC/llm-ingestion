@@ -217,7 +217,10 @@ async def quarantine_version(
         )  # fmt: skip
         return Quarantined(c.reason.value, chosen, c.stage, c.cause, n, False)
 
-    return await ctx.runner.run(tenant_id, write)
+    result = await ctx.runner.run(tenant_id, write)
+    if not result.already:  # after the commit: a rolled-back attempt is never counted
+        ctx.observer.quarantined(result.reason, result.klass)
+    return result
 
 
 async def _remove_points(ctx: EngineContext, tx: Tx, tenant_id: UUID, row: VersionRow) -> None:

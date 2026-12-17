@@ -7,10 +7,11 @@ import re
 import pytest
 from fastapicommon.metrics import MetricsOptions, default_registry, init_metrics
 from fastapicommon.metrics import platform as platform_metrics
-from fastapicommon.metrics.registry import suffix_error
+from fastapicommon.metrics.registry import service_prefix, suffix_error
 from prometheus_client import CollectorRegistry
 
 from ingestion.infrastructure.observability import metrics
+from ingestion.infrastructure.observability.prefix import metric_prefix
 from tests.architecture.test_dependency_rules import load_sources
 
 FORBIDDEN_LABELS = {
@@ -89,3 +90,73 @@ def test_the_counters_build_on_the_platform_registry(monkeypatch: pytest.MonkeyP
     )
     assert set(metrics.build_counters()) == set(metrics.METRIC_NAMES["counter"])
     assert set(metrics.build_gauges()) == set(metrics.METRIC_NAMES["gauge"])
+
+
+# The standard's rule 7 (prefer a shared name) applied to what this service first declared: a message
+# consumed or published has the same meaning in every domain, so it is Tier 1, owned by eventcommon.
+TIER_1_REPLACEMENTS = {
+    "events_consumed_total": (
+        "platform_messages_received_total",
+        "platform_messages_processed_total",
+        "platform_messages_failed_total",
+    ),
+    "events_published_total": (
+        "platform_messages_published_total",
+        "platform_outbox_publish_attempts_total",
+    ),
+}
+
+
+def test_messages_are_tier_1_and_are_not_declared_here() -> None:
+    declared_names = {n for names in metrics.METRIC_NAMES.values() for n in names}
+    assert declared_names.isdisjoint(TIER_1_REPLACEMENTS), "a Tier 1 concept declared as Tier 3"
+    registry = default_registry()
+    for shared in {s for names in TIER_1_REPLACEMENTS.values() for s in names}:
+        spec = registry.lookup(shared)
+        assert spec is not None and spec.tier == "platform", f"{shared} is not a Tier 1 entry"
+
+
+def test_no_declared_metric_borrows_a_platform_or_registry_name() -> None:
+    registry = default_registry()
+    for _, name, _labels in declared():
+        assert not name.startswith("platform_"), name
+        assert registry.lookup(name) is None, f"{name} is already a registry entry"
+
+
+@pytest.mark.parametrize("service", ["llm-ingestion", "llm-ingestion-workers"])
+def test_every_declared_metric_is_valid_under_each_emitting_identity(service: str) -> None:
+    """The engine runs in the workers process under its own identity (the prefix follows it)."""
+    prefix = service_prefix(metrics.DOMAIN, service)
+    for kind, names in metrics.METRIC_NAMES.items():
+        for n in names:
+            default_registry().check_custom(
+                kind, prefix + n, metrics.LABELS[n], metrics.DOMAIN, service
+            )
+
+
+def test_the_prefix_follows_the_active_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(platform_metrics, "_state", platform_metrics._State())  # noqa: SLF001
+    assert metric_prefix() == "llm_ingestion_", "before init: the API's own"
+    init_metrics(
+        MetricsOptions(service_name="llm-ingestion-workers", domain="llm", environment="test"),
+        registry=CollectorRegistry(),
+    )
+    assert metric_prefix() == "llm_ingestion_workers_"
+
+
+def test_the_catalogue_describes_every_declared_metric_and_only_those() -> None:
+    declared_names = {n for names in metrics.METRIC_NAMES.values() for n in names}
+    assert {c["name"] for c in metrics.CATALOGUE} == declared_names
+    for c in metrics.CATALOGUE:
+        expected = ", ".join(metrics.LABELS[c["name"]]) or "none"
+        assert c["labels"] == expected, c["name"]
+        assert c["status"] in {"emitted", "planned"}
+
+
+def test_the_metric_registry_document_lists_every_declared_metric() -> None:
+    """docs/observability/metric-registry.md cannot drift from the code it describes."""
+    from pathlib import Path
+
+    doc = (Path(__file__).parents[2] / "docs/observability/metric-registry.md").read_text()
+    for c in metrics.CATALOGUE:
+        assert f"| `{c['name']}` | {c['kind']} |" in doc, c["name"]

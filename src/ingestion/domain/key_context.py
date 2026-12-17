@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
+from ingestion.domain.reasons import HoldReason
+
 DATA_KEY_BYTES = 32
 PURPOSE = "documents"  # the binding purpose of a document key (Platform's PE-D-8, §4.4)
 _WRAPPED = re.compile(r"vault:v([1-9][0-9]*):")
@@ -70,10 +72,23 @@ class UnwrapRefused:
 class UnwrapUnavailable:
     """Nothing the document did: the service is down, throttled, or refuses *our* identity.
 
-    Hold (``key_service_unavailable``) and alert; never condemn a document for it.
+    Hold and alert (``hold_reason`` says which); never condemn a document for it.
     """
 
     cause: str
+
+    @property
+    def hold_reason(self) -> str:
+        """The hold a stage records for this outcome (LLD 22.3, ID-36).
+
+        ``key_access_denied`` when our own credential is refused (a kill-switch, a policy edit, an
+        expired entitlement): exempt from the liveness bound, so the document waits and alerts and
+        is never quarantined as ``hold_timeout``. ``key_service_unavailable`` for an outage, which
+        is bounded like any other hold.
+        """
+        if self.cause == "access_denied":
+            return HoldReason.KEY_ACCESS_DENIED.value
+        return HoldReason.KEY_SERVICE_UNAVAILABLE.value
 
     @property
     def retryable(self) -> bool:
