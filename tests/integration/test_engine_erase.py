@@ -1,7 +1,8 @@
 """Erase-side engine functions: `erase_should_proceed` (EA-8) with IAM's real I-17 and
 `list_open_work` (EA-5), on the real stack as the worker role. IAM is the real image of our
 compose (`make iam-up`, `IAM_PEER_URL`). A tenant that exists in IAM is not created here, so the
-`200` answer is proven on the mapping only (`iam_decision`), not on the wire."""
+`200` answer is proven on the mapping only (`iam_decision`), not on the wire. The answer of the real
+`404` is proven in `tests/peers/test_iam_i17.py`: GitHub's test job has no IAM, its peers job does."""
 
 from __future__ import annotations
 
@@ -56,18 +57,6 @@ async def test_a_tenant_erase_is_abandoned_unless_the_registry_says_purging(env:
             if status:
                 await registry(env, t, status)
             assert await erase_should_proceed(ctx, t, "tenant", t) == EraseDecision("abandon")
-    finally:
-        await iam.aclose()
-        await rg.aclose()
-
-
-async def test_a_purging_tenant_that_iam_does_not_know_proceeds_on_the_real_404(env: Env) -> None:
-    iam = IamClient(IAM, 5.0)
-    ctx, rg = engine_ctx(env, iam)
-    try:
-        t = uuid.uuid4()
-        await registry(env, t, "purging")
-        assert await erase_should_proceed(ctx, t, "tenant", t) == EraseDecision("proceed")
     finally:
         await iam.aclose()
         await rg.aclose()
