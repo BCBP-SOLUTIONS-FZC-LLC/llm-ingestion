@@ -1,20 +1,26 @@
-"""Control-queue engine functions EA-1 to EA-4 and the ``Gone`` outcome of EA-6 (LLD 9.2)."""
+"""Control-queue engine functions: EA-1 to EA-4, EA-7 (second half), ``prepare_reindex``, ``Gone``.
+
+``Gone`` is the outcome of EA-6 (LLD 9.2).
+"""
 
 from __future__ import annotations
 
+from typing import NoReturn
 from uuid import UUID
 
 from ingestion.application.admission import admit_version as _admit
 from ingestion.application.embed import EmbedBlocked
 from ingestion.application.ports import Tx
+from ingestion.domain.chunks import point_id
 from ingestion.domain.collections import TENANT_WIDE_ID, CollectionRef
 from ingestion.domain.collections import Hold as DomainHold
 from ingestion.domain.collections import Quarantine as DomainQuarantine
 from ingestion.domain.embedding import EmbedHold as DomainEmbedHold
+from ingestion.domain.intake_checks import check_object_key
 from ingestion.domain.lifecycle import PLACEMENT_EVENT, State
 from ingestion.domain.reasons import REGISTRY, HoldReason, classify, hold
 from ingestion.domain.versions import Placement, PlacementValues, VersionRow
-from ingestion.engine.context import EngineContext
+from ingestion.engine.context import EngineContext, need_queries
 from ingestion.engine.errors import Gone, Hold, Quarantine
 from ingestion.engine.models import (
     Admitted,
@@ -22,6 +28,8 @@ from ingestion.engine.models import (
     HoldRecorded,
     HoldReleased,
     Quarantined,
+    ReindexPlan,
+    Superseded,
     VersionState,
 )
 
@@ -69,25 +77,35 @@ def embed_blocked_error(blocked: EmbedBlocked) -> Hold | Quarantine:
 async def resolve_collection(
     ctx: EngineContext, tenant_id: UUID, version_id: UUID, trace_id: str = ""
 ) -> CollectionPlacement:
-    """Resolve the tender's collection (C-I1) and store it once with ``DocumentReceived`` (P-1).
+    """Intake check 1, then R&G's C-I1; store the placement once with ``DocumentReceived`` (P-1).
 
-    A repeat returns the stored placement and writes nothing (no second call, no second event).
-    R&G's answer maps as LLD 7.2 says: ``Hold`` and ``Quarantine`` are raised for the workflow.
+    Check 1 (the ``object_key`` prefix test, EA-11, ID-40) is a pure string test and runs before
+    any R&G call: C-I1 creates a collection row on a first call. A repeat returns the stored
+    placement and writes nothing (no second call, no second event). R&G's answer maps as LLD 7.2
+    says. ``Hold`` is raised for the workflow. ``Quarantine`` is raised after the quarantine is
+    written (S-03, the row and the event), so a later ``quarantine_version`` call is a no-op.
     """
 
-    async def head(tx: Tx) -> tuple[VersionRow, bool | None]:
+    async def head(tx: Tx) -> tuple[VersionRow, bool | None, str | None]:
         row = await _live(ctx, tx, tenant_id, version_id)
-        return row, await ctx.versions.tender_restricted(tx, version_id)
+        return (
+            row,
+            await ctx.versions.tender_restricted(tx, version_id),
+            await ctx.versions.object_key(tx, version_id),
+        )
 
-    row, restricted = await ctx.runner.run(tenant_id, head)
+    row, restricted, object_key = await ctx.runner.run(tenant_id, head)
     if row.collection_id is not None:
         return _stored(row, False)
+    if (bad := check_object_key(tenant_id, object_key or "").failure) is not None:
+        await _refuse(ctx, tenant_id, version_id, bad.reason.value, bad.stage, bad.cause, trace_id)
     # A tenant-level version asks C-I1 with the TENANT_WIDE sentinel; R&G ignores `restricted`.
     out = await ctx.resolver.resolve(tenant_id, row.tender_id or TENANT_WIDE_ID, restricted)
     if isinstance(out, DomainHold):
         raise Hold(out.reason.value)
     if isinstance(out, DomainQuarantine):
-        raise Quarantine(out.reason.value, "intake", out.cause)
+        await _refuse(ctx, tenant_id, version_id, out.reason.value, "intake", out.cause, trace_id)
+    assert not isinstance(out, DomainQuarantine)
     p = out.placement
 
     async def store(tx: Tx) -> CollectionPlacement:
@@ -120,6 +138,22 @@ async def resolve_collection(
         )
 
     return await ctx.runner.run(tenant_id, store)
+
+
+async def _refuse(
+    ctx: EngineContext,
+    tenant_id: UUID,
+    version_id: UUID,
+    reason: str,
+    stage: str,
+    cause: str | None,
+    trace_id: str,
+) -> NoReturn:
+    """Write the quarantine (S-03), then raise it: the workflow has nothing left to clean up."""
+    q = await quarantine_version(
+        ctx, tenant_id, version_id, reason, stage, cause, trace_id=trace_id
+    )
+    raise Quarantine(q.reason, q.stage, q.cause)
 
 
 def _stored(row: VersionRow, stored_now: bool) -> CollectionPlacement:
@@ -242,3 +276,117 @@ async def _remove_points(ctx: EngineContext, tx: Tx, tenant_id: UUID, row: Versi
             g,
         )
         await ctx.index.delete_version(ref, row.document_version_id)
+
+
+async def supersede_after_cancel(
+    ctx: EngineContext, tenant_id: UUID, version_id: UUID, trace_id: str = ""
+) -> Superseded:
+    """EA-7: a lower version whose workflow was cancelled and acknowledged: S-07 with no data.
+
+    Removes its partial points (by point id, recomputed from its chunk rows: WK-10) and rows,
+    moves it to ``superseded`` and writes ``DocumentSuperseded`` in one transaction. Refused
+    (``Hold``) unless a higher version of the same document is `indexed` (LLD 6.4: a predecessor
+    that never reached `indexed` is cancelled and marked `superseded`). An `indexed` version is
+    the visibility step's, not this call's (``Gone``). A repeat writes nothing.
+    """
+
+    async def work(tx: Tx) -> Superseded:
+        if await ctx.intake.peek_tenant(tx, tenant_id) in ("purging", "purged"):
+            raise Gone("tenant")
+        row = await ctx.versions.get(tx, version_id, lock="FOR UPDATE")
+        if row is None or row.state is State.PURGED or row.tombstone == "purged":
+            raise Gone("version")
+        if row.state is State.SUPERSEDED:
+            return Superseded(0, 0, True)
+        if row.state is State.INDEXED:
+            raise Gone(
+                "version"
+            )  # a searchable version keeps its data; the visibility step moves it
+        await ctx.versions.lock_document(tx, tenant_id, row.tender_id, row.document_id)
+        higher = [
+            s
+            for s in await ctx.versions.siblings(tx, row.tender_id, row.document_id)
+            if s.version_number > row.version_number
+            and s.state is State.INDEXED
+            and s.tombstone not in ("deleted", "purged")
+        ]
+        if not higher:
+            raise Hold(HoldReason.UNCLASSIFIED.value)  # nothing supersedes it: a defect upstream
+        successor = max(higher, key=lambda s: s.version_number)
+        points = await _remove_points_by_id(ctx, tx, row)
+        rows = await ctx.erase.delete_chunks(tx, version_id)
+        await ctx.versions.move(tx, version_id, row.state, State.SUPERSEDED)
+        await ctx.outbox.publish(
+            tx, "DocumentSuperseded", tenant_id, version_id,
+            {
+                "tenant_id": str(tenant_id),
+                **({"tender_id": str(row.tender_id)} if row.tender_id else {}),
+                "document_id": str(row.document_id),
+                "document_version_id": str(version_id),
+                "successor_version_id": str(successor.document_version_id),
+            },
+            trace_id,
+        )  # fmt: skip
+        return Superseded(points, rows, False)
+
+    return await ctx.runner.run(tenant_id, work)
+
+
+async def _remove_points_by_id(ctx: EngineContext, tx: Tx, row: VersionRow) -> int:
+    """Delete the version's points by id, as many as its chunk rows name (WK-10)."""
+    if row.collection_id is None or row.physical_collection is None or row.shard_key is None:
+        return 0  # no placement yet: nothing was written
+    by_ref: dict[tuple[UUID, int], list[str]] = {}
+    for cid, gen, ordinal in await need_queries(ctx).chunk_points(tx, row.document_version_id):
+        by_ref.setdefault((cid, gen), []).append(point_id(row.document_version_id, ordinal, gen))
+    total = 0
+    for (cid, gen), ids in sorted(by_ref.items(), key=lambda kv: (str(kv[0][0]), kv[0][1])):
+        ref = CollectionRef(
+            row.tenant_id, row.tender_id or TENANT_WIDE_ID, cid, row.physical_collection,
+            row.shard_key, gen,
+        )  # fmt: skip
+        await ctx.index.delete_ids(ref, ids)
+        total += len(ids)
+    return total
+
+
+async def prepare_reindex(
+    ctx: EngineContext, tenant_id: UUID, version_id: UUID, request_id: UUID
+) -> ReindexPlan:
+    """S-06: clear a retry of a quarantined version (LLD 6.2, 10.1); the request turns ``running``.
+
+    Refused as ``Gone`` (and the request marked ``failed``, so I-1 can be asked again) when the
+    version is not `quarantined` or `parsing`, its tombstone is `deleted`, or a higher
+    non-purged version is `indexed` (S-06). A repeat after the move is a no-op.
+    """
+
+    async def work(tx: Tx) -> tuple[ReindexPlan | None, str]:
+        row = await _live(ctx, tx, tenant_id, version_id)
+        q = need_queries(ctx)
+        attempt = await q.start_reindex(tx, version_id, request_id)
+        if attempt is None:
+            return None, "request"
+        refusal = ""
+        if row.state is State.PARSING:
+            return ReindexPlan(True, attempt, False), ""
+        if row.state is not State.QUARANTINED:
+            refusal = "version"
+        elif row.tombstone == "deleted":
+            refusal = "deleted"
+        elif any(
+            s.version_number > row.version_number
+            and s.state is State.INDEXED
+            and s.tombstone != "purged"
+            for s in await ctx.versions.siblings(tx, row.tender_id, row.document_id)
+        ):
+            refusal = "superseded"
+        if refusal:
+            await q.close_reindex(tx, request_id, "failed")
+            return None, refusal
+        await ctx.versions.move(tx, version_id, State.QUARANTINED, State.PARSING)
+        return ReindexPlan(True, attempt, True), ""
+
+    plan, refusal = await ctx.runner.run(tenant_id, work)
+    if plan is None:
+        raise Gone(refusal)
+    return plan

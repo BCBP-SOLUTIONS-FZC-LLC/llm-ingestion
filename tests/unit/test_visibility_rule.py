@@ -76,3 +76,14 @@ def test_a_late_lower_version_is_hidden_and_superseded() -> None:
     hi, lo = v(5, State.INDEXED, visible=True), v(3, State.INDEXED, visible=True)
     p = plan([hi, lo])
     assert p.hide == (lo,) and p.to_superseded == (lo,) and p.show is None
+
+
+def test_a_superseded_version_without_chunks_is_never_the_winner() -> None:
+    """LLD 6.4: a predecessor that never reached `indexed` can never be revived."""
+    import dataclasses
+
+    empty = dataclasses.replace(v(1, State.SUPERSEDED), has_chunks=False)
+    kept = v(2, State.SUPERSEDED)
+    assert winner([empty]) is None
+    assert winner([empty, kept]) is kept
+    assert plan([empty]).to_indexed == ()

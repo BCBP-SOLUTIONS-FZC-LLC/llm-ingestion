@@ -27,7 +27,7 @@ This service has no package for another service to import (apart from the engine
 | The database schema as R&G sees it: the read view `ingestion.v_chunk_read_v1` (18 columns, LLD 4.3.2) and the roles' grants | Tables R&G does not read |
 | The Qdrant point id function and payload keys that R&G's search filters on | Index tuning |
 | Prometheus metric **names** (`llm_ingestion_*`) and the closed label list (LLD 15.3): dashboards and alerts key off them | Metric help strings |
-| `ENGINE_API_VERSION` (`src/ingestion/engine/__init__.py`, currently `0.2.0`) and the functions and models in `engine/api_snapshot.json` | Anything not exported from `ingestion.engine` |
+| `ENGINE_API_VERSION` (`src/ingestion/engine/__init__.py`, currently `0.3.0`) and the functions and models in `engine/api_snapshot.json` | Anything not exported from `ingestion.engine` |
 | `GET /health`, `/live`, `/ready`, `/metrics`: existence and meaning (served by the platform app) | |
 
 ### Engine version

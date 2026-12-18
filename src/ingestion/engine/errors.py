@@ -25,3 +25,7 @@ class Cancelled(Exception):  # noqa: N818  (the LLD's name)
 
 class Gone(Exception):  # noqa: N818  (EA-6, the LLD's name)
     """The version, tender or tenant is purged, superseded or under erase; the workflow ends."""
+
+
+class Interrupted(Exception):  # noqa: N818  (EA-9: the LLD's name)
+    """A stop was asked at a page or batch boundary. Retryable: the next attempt resumes (17.3)."""

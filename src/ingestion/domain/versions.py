@@ -54,6 +54,7 @@ class VersionRow:
     role_version: int
     tombstone: str | None = None  # 'deleted', 'restored', 'purged' or None
     visible: bool = False  # chunk rows currently carry is_current = true
+    has_chunks: bool = True  # any chunk row exists; a `superseded` version without one has no data
 
     def ref(self) -> CollectionRef:
         """The scope of this version's Qdrant calls; a tenant-level one carries the sentinel."""
@@ -75,8 +76,15 @@ class VersionRow:
 
     @property
     def eligible(self) -> bool:
-        """Has data, is not deleted and is not purged (LLD 6.4)."""
-        return self.state in HAS_DATA and self.tombstone not in ("deleted", "purged")
+        """Has data, is not deleted and is not purged (LLD 6.4).
+
+        A `superseded` version that never stored (cancelled, or arrived under a higher one) has no
+        chunks and can never be revived: it would become `indexed` with nothing to show.
+        """
+        has_data = self.state is State.INDEXED or (
+            self.state is State.SUPERSEDED and self.has_chunks
+        )
+        return has_data and self.tombstone not in ("deleted", "purged")
 
 
 def winner(rows: Sequence[VersionRow]) -> VersionRow | None:

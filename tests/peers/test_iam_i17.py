@@ -34,6 +34,18 @@ async def test_an_unknown_tenant_answers_404_which_is_what_lets_a_purge_proceed(
         await c.aclose()
 
 
+async def test_a_wrong_route_answers_404_but_not_the_answer_so_it_never_proves_a_gone_tenant() -> (
+    None
+):
+    """IAM answers 404 ROUTE_NOT_FOUND for an unknown route (checked on the real image). A bare 404
+    must not start a purge: only 404 with TENANT_NOT_FOUND does, so this is reported as 502."""
+    c = IamClient(BASE + "/wrong-prefix", 5)
+    try:
+        assert await c.tenant_status_code(uuid4()) == 502
+    finally:
+        await c.aclose()
+
+
 async def test_iam_refuses_the_identity_without_a_tenant_header_so_the_header_is_needed() -> None:
     """The control for the fix: the first client sent no ``x-tenant-id`` and got 401."""
     t = uuid4()

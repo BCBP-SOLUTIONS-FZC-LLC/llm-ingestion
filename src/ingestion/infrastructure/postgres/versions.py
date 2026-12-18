@@ -76,7 +76,9 @@ SELECT dv.document_version_id, dv.tenant_id, dv.tender_id, dv.document_id, dv.ve
        dv.state::text AS state, dv.collection_id, dv.physical_collection, dv.shard_key,
        dv.index_generation, dv.role_version, t.status::text AS tombstone,
        EXISTS (SELECT 1 FROM ingestion.chunk c WHERE c.document_version_id = dv.document_version_id
-               AND c.is_current) AS visible
+               AND c.is_current) AS visible,
+       EXISTS (SELECT 1 FROM ingestion.chunk c
+               WHERE c.document_version_id = dv.document_version_id) AS has_chunks
 FROM ingestion.document_version dv
 LEFT JOIN ingestion.version_tombstone t ON t.document_version_id = dv.document_version_id
 """
@@ -87,6 +89,7 @@ def _row(r: Any) -> VersionRow:
         r["document_version_id"], r["tenant_id"], r["tender_id"], r["document_id"],
         r["version_number"], State(r["state"]), r["collection_id"], r["physical_collection"],
         r["shard_key"], r["index_generation"], r["role_version"], r["tombstone"], r["visible"],
+        r["has_chunks"],
     )  # fmt: skip
 
 
@@ -117,6 +120,15 @@ async def tender_restricted(tx: Tx, version_id: UUID) -> bool | None:
         version_id,
     )
     return None if value is None else bool(value)
+
+
+async def object_key(tx: Tx, version_id: UUID) -> str | None:
+    """The handover's ``object_key``, or None when no row is visible."""
+    value = await tx.fetchval(
+        "SELECT object_key FROM ingestion.document_version WHERE document_version_id = $1",
+        version_id,
+    )
+    return None if value is None else str(value)
 
 
 async def unnotified(tx: Tx) -> list[UUID]:
@@ -173,4 +185,5 @@ class PgVersions:
     mark_notified = staticmethod(mark_notified)
     unnotified = staticmethod(unnotified)
     tender_restricted = staticmethod(tender_restricted)
+    object_key = staticmethod(object_key)
     store_placement = staticmethod(store_placement)

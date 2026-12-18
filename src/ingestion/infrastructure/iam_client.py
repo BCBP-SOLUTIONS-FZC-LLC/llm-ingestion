@@ -22,6 +22,20 @@ from fastapicommon.propagation import create_platform_http_client
 
 CALLER = "ingestion-system"
 PATH = "/api/v1/internal/tenants/{tenant_id}/plan-context"
+GONE_CODE = "TENANT_NOT_FOUND"
+NOT_THE_ANSWER = 502
+"""Returned for a ``404`` that is not IAM's "tenant not found" (a wrong route or prefix, a mesh
+"no route"). It is a refusal: a purge starts only on ``404`` with ``errorCode`` ``TENANT_NOT_FOUND``
+(Ingestion Workers LLD LI-17)."""
+
+
+def _error_code(r: httpx.Response) -> str | None:
+    try:
+        body = r.json()
+    except ValueError:
+        return None
+    code = body.get("errorCode") if isinstance(body, dict) else None
+    return code if isinstance(code, str) else None
 
 
 class IamClient:
@@ -40,7 +54,12 @@ class IamClient:
         )
 
     async def tenant_status_code(self, tenant_id: UUID) -> int | None:
-        """The HTTP status of I-17, or None when nothing answered."""
+        """The HTTP status of I-17, or None when nothing answered.
+
+        A ``404`` is reported as ``404`` only when its body says ``errorCode`` ``TENANT_NOT_FOUND``
+        (checked against IAM's real image: an unknown route answers ``404`` ``ROUTE_NOT_FOUND``);
+        any other ``404`` is reported as ``NOT_THE_ANSWER``.
+        """
         try:
             r = await self._http.get(
                 PATH.format(tenant_id=tenant_id),
@@ -52,6 +71,8 @@ class IamClient:
             )
         except httpx.HTTPError:
             return None
+        if r.status_code == 404 and _error_code(r) != GONE_CODE:
+            return NOT_THE_ANSWER
         return r.status_code
 
     async def aclose(self) -> None:

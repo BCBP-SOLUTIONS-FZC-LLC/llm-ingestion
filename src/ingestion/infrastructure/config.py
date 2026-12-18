@@ -7,6 +7,8 @@ the service refuses to start and names every missing key at once.
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapicommon.config import PlatformSettings
 from pydantic import PositiveInt, SecretStr, model_validator
 
@@ -26,6 +28,11 @@ REQUIRED_OUTSIDE_LOCAL = (
     "migration_database_url",
     "temporal_namespace",
 )
+# A worker pod reads no queue, runs no migration and, on the erase role, holds no key-service
+# address (Ingestion Workers LLD IWS-12). `WORKER_ROLE` names the pod's role; every other key
+# stays required.
+NOT_NEEDED_BY_A_WORKER = ("tender_queue_url", "iam_purge_queue_url", "migration_database_url")
+NOT_NEEDED_BY_ERASE = ("key_service_base_url",)
 
 
 class ConfigError(RuntimeError):
@@ -36,6 +43,9 @@ class Settings(PlatformSettings):
     """All configuration of the service (LLD 16). Only the keys the built slices use are here."""
 
     app_name: str = "llm-ingestion"
+    # Set only by an Ingestion Workers pod (the same variable its own settings read). Unset is the
+    # API process, which needs every address. A value other than ingest or erase is refused.
+    worker_role: Literal["ingest", "erase"] | None = None
     observability_domain: str = "llm"  # the platform vocabulary entry for the LLM subsystem
 
     tender_queue_url: str | None = None
@@ -51,7 +61,8 @@ class Settings(PlatformSettings):
     # Tender and Platform agree (LLD 14.3, docs/open-items/platform.md P5).
     key_service_key_name: str = "tender-erasure-{tenant_id}"
     # IAM's address, for the I-17 check before a tenant purge (ID-38): the erase worker's setting
-    # only. The client exists; nothing reads this yet (`erase_should_proceed`, EA-8, is unbuilt).
+    # only. `engine.bootstrap.build` builds the client from it for `erase_should_proceed` (EA-8);
+    # unset, a tenant erase refuses.
     iam_base_url: str | None = None
     domain_profile_base_url: str | None = None
     qdrant_url: str | None = None
@@ -102,7 +113,14 @@ class Settings(PlatformSettings):
     def _required_outside_local(self) -> Settings:
         if self.environment in LOCAL_ENVIRONMENTS:
             return self
-        missing = [k.upper() for k in REQUIRED_OUTSIDE_LOCAL if not getattr(self, k)]
+        skip: tuple[str, ...] = ()
+        if self.worker_role:
+            skip = NOT_NEEDED_BY_A_WORKER
+            if self.worker_role == "erase":
+                skip += NOT_NEEDED_BY_ERASE
+        missing = [
+            k.upper() for k in REQUIRED_OUTSIDE_LOCAL if k not in skip and not getattr(self, k)
+        ]
         if missing:
             raise ValueError(
                 f"required settings missing (APP_ENV={self.environment!r}): {', '.join(missing)}"

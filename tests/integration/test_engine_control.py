@@ -201,6 +201,7 @@ async def test_a_deleted_version_is_not_gone_the_work_goes_on_hidden(env: Env) -
 
 async def fresh(env: Env, d, tender: uuid.UUID | None | bool = True, **over):  # type: ignore[no-untyped-def]
     """A `received` version with no placement yet (what intake leaves, LLD 7.1)."""
+    over.setdefault("object_key", f"tenants/{d.tenant}/obj")  # intake check 1 (EA-11) passes
     c = await env.db.connect("ing_app_login")
     try:
         async with as_tenant(c, d.tenant):
@@ -241,7 +242,7 @@ async def test_resolve_collection_maps_every_r_and_g_refusal_as_the_lld_says(env
     with pytest.raises(Quarantine) as q:
         await resolve_collection(ctx(env), d.tenant, frozen)
     assert (q.value.reason, q.value.stage) == ("collection_purging", "intake")
-    assert await state_of(env, d, frozen) == "received", "the workflow quarantines, not this call"
+    assert await state_of(env, d, frozen) == "quarantined", "written before it is raised"
     assert [e for e in await events(env, frozen) if e["event_type"] == "DocumentReceived"] == []
 
 
@@ -276,8 +277,9 @@ async def test_a_tenant_level_version_resolves_to_the_tenant_collection_and_a_pu
 
 
 async def test_a_410_from_r_and_g_ends_as_collection_purging_class_platform(env: Env) -> None:
-    """INT-10: `resolve_collection` raises, the workflow hands the same values to
-    `quarantine_version`, and the row and the event say `collection_purging` (class platform)."""
+    """INT-10: `resolve_collection` writes the quarantine and raises; the workflow's own
+    `quarantine_version` with the same values is then a no-op, and the row and the event say
+    `collection_purging` (class platform)."""
     d = await new_doc(env)
     v = await fresh(env, d)
     await set_rg_status(d.tenant, d.collection, "purging")
@@ -296,7 +298,7 @@ async def test_a_410_from_r_and_g_ends_as_collection_purging_class_platform(env:
     got = [e for e in await events(env, v) if e["event_type"] == "DocumentQuarantined"]
     assert len(got) == 1
     again = await quarantine_version(ctx(env), d.tenant, v, q.value.reason, q.value.stage, None)
-    assert again.already is True
+    assert r.already is True and again.already is True
 
 
 def test_a_stopped_embed_maps_a_hold_to_the_engine_hold_with_its_reason() -> None:

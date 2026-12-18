@@ -1,5 +1,5 @@
 {
-  "version": "0.2.0",
+  "version": "0.3.0",
   "shape": {
     "Admitted": {
       "kind": "model",
@@ -22,6 +22,15 @@
         "stored_now": "bool"
       }
     },
+    "Deleted": {
+      "kind": "model",
+      "fields": {
+        "points": "int",
+        "chunk_rows": "int",
+        "versions": "int",
+        "tombstones": "int"
+      }
+    },
     "EngineContext": {
       "kind": "model",
       "fields": {
@@ -33,7 +42,27 @@
         "index": "VectorIndex",
         "outbox": "EventOutbox",
         "resolver": "CollectionResolver",
-        "observer": "Observer"
+        "observer": "Observer",
+        "queries": "EngineQueries | None",
+        "iam": "TenantStatus | None",
+        "chunks": "Chunks | None",
+        "intents": "Intents | None",
+        "tender_erase": "TenderErase | None"
+      }
+    },
+    "EraseDecision": {
+      "kind": "model",
+      "fields": {
+        "decision": "str",
+        "seconds": "int",
+        "code": "str | None"
+      }
+    },
+    "Fenced": {
+      "kind": "model",
+      "fields": {
+        "found": "bool",
+        "already": "bool"
       }
     },
     "Gone": {
@@ -58,6 +87,32 @@
         "released": "bool"
       }
     },
+    "Interrupted": {
+      "kind": "error",
+      "base": "Exception"
+    },
+    "OpenWork": {
+      "kind": "model",
+      "fields": {
+        "cancel_ids": "tuple[str, ...]",
+        "wait_ids": "tuple[str, ...]"
+      }
+    },
+    "PlacementRead": {
+      "kind": "model",
+      "fields": {
+        "collections": "int",
+        "generations": "int",
+        "from_saved": "int"
+      }
+    },
+    "Published": {
+      "kind": "model",
+      "fields": {
+        "closed": "bool",
+        "events": "int"
+      }
+    },
     "Quarantine": {
       "kind": "error",
       "base": "Exception"
@@ -71,6 +126,29 @@
         "cause": "str | None",
         "failure_count": "int",
         "already": "bool"
+      }
+    },
+    "ReindexPlan": {
+      "kind": "model",
+      "fields": {
+        "keep_ir": "bool",
+        "attempt": "int",
+        "moved": "bool"
+      }
+    },
+    "Superseded": {
+      "kind": "model",
+      "fields": {
+        "points_removed": "int",
+        "rows_removed": "int",
+        "already": "bool"
+      }
+    },
+    "Verified": {
+      "kind": "model",
+      "fields": {
+        "points": "int",
+        "rows": "int"
       }
     },
     "VersionState": {
@@ -101,6 +179,184 @@
         ]
       },
       "returns": "Admitted"
+    },
+    "delete_points": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "scope": [
+          "str",
+          "required"
+        ],
+        "target_id": [
+          "UUID",
+          "required"
+        ],
+        "heartbeat": [
+          "Callable[[Mapping[str, int]], None] | None",
+          "None"
+        ],
+        "stop": [
+          "Callable[[], bool] | None",
+          "None"
+        ]
+      },
+      "returns": "Deleted"
+    },
+    "delete_rows": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "scope": [
+          "str",
+          "required"
+        ],
+        "target_id": [
+          "UUID",
+          "required"
+        ],
+        "heartbeat": [
+          "Callable[[Mapping[str, int]], None] | None",
+          "None"
+        ],
+        "stop": [
+          "Callable[[], bool] | None",
+          "None"
+        ]
+      },
+      "returns": "Deleted"
+    },
+    "erase_should_proceed": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "scope": [
+          "str",
+          "required"
+        ],
+        "target_id": [
+          "UUID",
+          "required"
+        ]
+      },
+      "returns": "EraseDecision"
+    },
+    "fence_and_hide": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "version_id": [
+          "UUID",
+          "required"
+        ],
+        "trace_id": [
+          "str",
+          "''"
+        ]
+      },
+      "returns": "Fenced"
+    },
+    "ledger_and_publish": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "scope": [
+          "str",
+          "required"
+        ],
+        "target_id": [
+          "UUID",
+          "required"
+        ],
+        "verified": [
+          "Verified",
+          "required"
+        ],
+        "trace_id": [
+          "str",
+          "''"
+        ]
+      },
+      "returns": "Published"
+    },
+    "list_open_work": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "scope": [
+          "str",
+          "required"
+        ],
+        "target_id": [
+          "UUID",
+          "required"
+        ]
+      },
+      "returns": "OpenWork"
+    },
+    "prepare_reindex": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "version_id": [
+          "UUID",
+          "required"
+        ],
+        "request_id": [
+          "UUID",
+          "required"
+        ]
+      },
+      "returns": "ReindexPlan"
     },
     "quarantine_version": {
       "kind": "async function",
@@ -139,6 +395,28 @@
         ]
       },
       "returns": "Quarantined"
+    },
+    "read_placement": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "scope": [
+          "str",
+          "required"
+        ],
+        "target_id": [
+          "UUID",
+          "required"
+        ]
+      },
+      "returns": "PlacementRead"
     },
     "record_hold": {
       "kind": "async function",
@@ -201,6 +479,50 @@
         ]
       },
       "returns": "CollectionPlacement"
+    },
+    "supersede_after_cancel": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "version_id": [
+          "UUID",
+          "required"
+        ],
+        "trace_id": [
+          "str",
+          "''"
+        ]
+      },
+      "returns": "Superseded"
+    },
+    "verify": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "scope": [
+          "str",
+          "required"
+        ],
+        "target_id": [
+          "UUID",
+          "required"
+        ]
+      },
+      "returns": "Verified"
     },
     "version_state": {
       "kind": "async function",

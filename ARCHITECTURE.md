@@ -21,7 +21,7 @@ corpusscope, langconfig   (vendored from R&G; outside the layers)
 | `application` | `src/ingestion/application/` | use cases, ports (interfaces for stores, Gateway, R&G, key service, events), stage logic, sweeps | domain, application, `fastapicommon.logging` |
 | `infrastructure` | `src/ingestion/infrastructure/` | Postgres repositories, Qdrant adapter, Gateway, R&G, IAM and key-service clients, outbox, sandbox, settings, metrics | anything except `presentation` |
 | `presentation` | `src/ingestion/presentation/` | FastAPI app factory, routes, error mapping, identity | all |
-| `engine` | `src/ingestion/engine/` | `admit_version`, `resolve_collection`, `quarantine_version`, `record_hold`, `release_hold`, `version_state` and their models; `ENGINE_API_VERSION` | application; `bootstrap` also reaches infrastructure |
+| `engine` | `src/ingestion/engine/` | `admit_version`, `resolve_collection`, `quarantine_version`, `record_hold`, `release_hold`, `version_state`, `supersede_after_cancel`, `prepare_reindex`, `erase_should_proceed`, `list_open_work`, the erase steps and their models; `ENGINE_API_VERSION` | application; `bootstrap` also reaches infrastructure |
 
 `tests/architecture/test_dependency_rules.py` checks the layer rules and DEP-1 to DEP-4 and DEP-6 by AST. DEP-5 (no R&G table) is a database-role rule; DEP-7 (no plaintext key leaves the decrypt function) is a review rule. The full list is LLD 3.2.
 
