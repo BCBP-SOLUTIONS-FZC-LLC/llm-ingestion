@@ -158,6 +158,8 @@ Each setting's variable is its key in upper snake case (`src/ingestion/infrastru
 | `MIGRATION_DATABASE_URL` | the migration Job's DSN: direct to Postgres, read by `pgcommon.migration_dsn_from_env_strict` |
 | `PG_BOUNCER_MODE` | must be exactly `true`; start-up refuses anything else and runs the tenant-binding probe |
 | `QDRANT_URL`, `KEY_SERVICE_BASE_URL`, `RG_BASE_URL`, `GATEWAY_BASE_URL`, `DOMAIN_PROFILE_BASE_URL`, `S3_BUCKET`, `LEDGER_BUCKET`, `VALKEY_URL`, `TENDER_QUEUE_URL`, `IAM_PURGE_QUEUE_URL`, `TEMPORAL_NAMESPACE` | addresses; required outside local |
+| `WORKER_ROLE` | `ingest` or `erase`, set only on an Ingestion Workers pod: a worker is not asked for `TENDER_QUEUE_URL`, `IAM_PURGE_QUEUE_URL` or `MIGRATION_DATABASE_URL`, and an erase pod not for `KEY_SERVICE_BASE_URL`; unset is the API process |
+| `IAM_BASE_URL` | IAM's address for the I-17 check before a tenant erase (engine `erase_should_proceed`); optional, and unset means a tenant erase refuses |
 | `EMBED_BATCH_SIZE` | no default: no batch limit is stated (OQ-129); required to embed |
 | `PG_*` | `pgcommon`'s own tuning (`PG_STATEMENT_TIMEOUT`, `PG_LOCK_TIMEOUT`, ...), validated by the library |
 

@@ -16,7 +16,7 @@ FULL = {k.upper(): f"value-{k}" for k in REQUIRED_OUTSIDE_LOCAL}
 
 
 def _settings(monkeypatch: pytest.MonkeyPatch, env: dict[str, str]) -> Settings:
-    for k in [*FULL, "APP_ENV", "ENVIRONMENT", "PG_BOUNCER_MODE"]:
+    for k in [*FULL, "APP_ENV", "ENVIRONMENT", "PG_BOUNCER_MODE", "WORKER_ROLE"]:
         monkeypatch.delenv(k, raising=False)
     for k, v in env.items():
         monkeypatch.setenv(k, v)
@@ -72,3 +72,48 @@ def test_the_parse_budget_must_be_below_the_workflow_bound(monkeypatch: pytest.M
     for bad in ("14400", "21600"):
         with pytest.raises(ValidationError, match="below workflow_bound_s"):
             _settings(monkeypatch, {"APP_ENV": "test", "PARSE_SCHEDULE_TO_CLOSE_S": bad})
+
+
+WORKER_NEEDS = {
+    "ingest": set(FULL) - {"TENDER_QUEUE_URL", "IAM_PURGE_QUEUE_URL", "MIGRATION_DATABASE_URL"},
+    "erase": set(FULL)
+    - {"TENDER_QUEUE_URL", "IAM_PURGE_QUEUE_URL", "MIGRATION_DATABASE_URL", "KEY_SERVICE_BASE_URL"},
+}
+
+
+@pytest.mark.parametrize("role", sorted(WORKER_NEEDS))
+def test_a_worker_pod_starts_with_only_what_its_role_needs(
+    monkeypatch: pytest.MonkeyPatch, role: str
+) -> None:
+    env = {k: v for k, v in FULL.items() if k in WORKER_NEEDS[role]}
+    s = _settings(monkeypatch, env | {"APP_ENV": "prod", "WORKER_ROLE": role})
+    assert s.worker_role == role
+
+
+@pytest.mark.parametrize("role", sorted(WORKER_NEEDS))
+def test_a_worker_missing_a_value_its_role_needs_still_stops(
+    monkeypatch: pytest.MonkeyPatch, role: str
+) -> None:
+    for missing in sorted(WORKER_NEEDS[role]):
+        env = {k: v for k, v in FULL.items() if k in WORKER_NEEDS[role] and k != missing}
+        with pytest.raises(ValidationError, match=missing):
+            _settings(monkeypatch, env | {"APP_ENV": "prod", "WORKER_ROLE": role})
+
+
+def test_the_key_service_address_is_still_required_of_the_ingest_role(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env = {k: v for k, v in FULL.items() if k != "KEY_SERVICE_BASE_URL"}
+    with pytest.raises(ValidationError, match="KEY_SERVICE_BASE_URL"):
+        _settings(monkeypatch, env | {"APP_ENV": "prod", "WORKER_ROLE": "ingest"})
+
+
+def test_no_role_still_needs_every_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    env = {k: v for k, v in FULL.items() if k != "TENDER_QUEUE_URL"}
+    with pytest.raises(ValidationError, match="TENDER_QUEUE_URL"):
+        _settings(monkeypatch, env | {"APP_ENV": "prod"})
+
+
+def test_an_unknown_worker_role_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValidationError, match="worker_role"):
+        _settings(monkeypatch, FULL | {"APP_ENV": "prod", "WORKER_ROLE": "promote"})

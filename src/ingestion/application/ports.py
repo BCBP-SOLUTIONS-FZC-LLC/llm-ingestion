@@ -209,6 +209,10 @@ class Versions(Protocol):
         """The handover's ``tender_restricted`` flag (sent on C-I1), or None without a row."""
         ...
 
+    async def object_key(self, tx: Tx, version_id: UUID) -> str | None:
+        """The handover's ``object_key`` (intake check 1, LLD 7.1.4), or None without a row."""
+        ...
+
     async def unnotified(self, tx: Tx) -> list[UUID]:
         """Ids of `indexed` versions with ``indexed_notified_at`` null."""
         ...

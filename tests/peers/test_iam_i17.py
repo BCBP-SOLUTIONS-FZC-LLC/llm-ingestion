@@ -14,7 +14,11 @@ import pytest
 from fastapicommon.context import RequestContext, request_context_scope
 from fastapicommon.context.models import CurrentUser
 
+from ingestion.engine import EraseDecision, erase_should_proceed
 from ingestion.infrastructure.iam_client import CALLER, PATH, IamClient
+from tests.integration.test_engine_erase import registry
+from tests.support_engine import engine_ctx
+from tests.support_stack import Env
 
 pytestmark = pytest.mark.integration
 
@@ -30,6 +34,18 @@ async def test_an_unknown_tenant_answers_404_which_is_what_lets_a_purge_proceed(
     c = IamClient(BASE, 5)
     try:
         assert await c.tenant_status_code(uuid4()) == 404
+    finally:
+        await c.aclose()
+
+
+async def test_a_wrong_route_answers_404_but_not_the_answer_so_it_never_proves_a_gone_tenant() -> (
+    None
+):
+    """IAM answers 404 ROUTE_NOT_FOUND for an unknown route (checked on the real image). A bare 404
+    must not start a purge: only 404 with TENANT_NOT_FOUND does, so this is reported as 502."""
+    c = IamClient(BASE + "/wrong-prefix", 5)
+    try:
+        assert await c.tenant_status_code(uuid4()) == 502
     finally:
         await c.aclose()
 
@@ -81,3 +97,15 @@ async def test_a_bound_request_context_cannot_replace_the_system_identity() -> N
     assert "x-correlation-id" not in sent, (
         "a gap, not a design: the library sends it with identity only (LLD 15.4)"
     )
+
+
+async def test_a_purging_tenant_that_iam_does_not_know_proceeds_on_the_real_404(env: Env) -> None:
+    iam = IamClient(BASE, 5.0)
+    ctx, rg = engine_ctx(env, iam)
+    try:
+        t = uuid4()
+        await registry(env, t, "purging")
+        assert await erase_should_proceed(ctx, t, "tenant", t) == EraseDecision("proceed")
+    finally:
+        await iam.aclose()
+        await rg.aclose()
