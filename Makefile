@@ -116,7 +116,7 @@ help:
 	@echo "  make vuln-check      - pip-audit on the locked deps"
 	@echo "  make cover           - unit + integration coverage summary (same run as test-ci)"
 	@echo "  make cover-check     - test-ci, then enforce 95 percent over unit and integration together"
-	@echo "  make cover-stack     - test-ci-stack, then enforce 93 percent (what GitHub enforces)"
+	@echo "  make cover-stack     - test-ci-stack, then enforce 95 percent (what GitHub enforces)"
 	@echo "  make metrics-lint    - the platform metrics linter over real scrapes (CI-6)"
 	@echo "  make metrics-inventory - regenerate the platform metrics inventory from the pinned registry"
 	@echo "  make tracker-status  - refresh the generated status section of docs/build-tracker.md"
@@ -412,10 +412,10 @@ cover: test-ci
 cover-check: test-ci
 	COVERAGE_THRESHOLD=95 PY=$(PY) bash .github/scripts/coverage-gate.sh
 
-# What GitHub enforces: test-ci-stack, then 93 percent (93.91 measured on 17 December 2026).
+# What GitHub enforces: test-ci-stack, then 95 percent (97.87 measured on 23 December 2026; it was 93.91 against a floor of 93 on 17 December).
 .PHONY: cover-stack
 cover-stack: test-ci-stack
-	COVERAGE_THRESHOLD=93 PY=$(PY) bash .github/scripts/coverage-gate.sh
+	COVERAGE_THRESHOLD=95 PY=$(PY) bash .github/scripts/coverage-gate.sh
 
 # The quick unit-tier floor of .github/scripts/coverage-gate.sh, with no Docker.
 # Refresh the generated status block at the top of docs/build-tracker.md (rows, tests, LLD registers).

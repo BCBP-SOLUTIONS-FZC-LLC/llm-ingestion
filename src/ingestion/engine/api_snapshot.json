@@ -172,7 +172,8 @@
         "replayed": "int",
         "resumed": "int",
         "skipped_tenant": "int",
-        "malformed": "int"
+        "malformed": "int",
+        "registry_disagrees": "int"
       }
     },
     "Limits": {

@@ -51,7 +51,7 @@ const note = peers?.result === 'success'
   ? ''
   : 'ℹ️ `Validate / Peers` (the whole suite; not a required check) did not pass, so the whole-suite coverage is missing' +
     (stackPct
-      ? '; the tier that needs no peer measured ' + parseFloat(stackPct).toFixed(1) + '% (gate 93%).'
+      ? '; the tier that needs no peer measured ' + parseFloat(stackPct).toFixed(1) + '% (gate 95%).'
       : '.');
 
 const marker = '<!-- ci-pr-summary -->';

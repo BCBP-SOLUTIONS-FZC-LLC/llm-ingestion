@@ -246,7 +246,10 @@ class J8Result:
     ``entries`` read from S3; ``found_data`` completed ones that still found data (erased again
     when ``replay``, counted in ``replayed``); ``resumed`` incomplete ones taken up; and
     ``skipped_tenant`` tenant erases left to the gate (a tenant purge is not replayed blind);
-    ``malformed`` entries that name no scope, target or tenant (read, counted, never acted on).
+    ``malformed`` entries that name no scope, target or tenant, or a tenant entry whose target is
+    not its own tenant or whose id is not the one its scope and target give (read, counted, never
+    acted on); ``registry_disagrees`` valid tenant entries whose tenant the registry does not
+    call `purging` or `purged` (a restore reverted it): counted, nothing written or erased.
     """
 
     entries: int
@@ -255,6 +258,7 @@ class J8Result:
     resumed: int
     skipped_tenant: int
     malformed: int = 0
+    registry_disagrees: int = 0
 
 
 @dataclass(frozen=True)

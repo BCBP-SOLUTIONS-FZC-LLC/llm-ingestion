@@ -23,6 +23,7 @@ from ingestion.application.ports import DeadLetter
 from ingestion.application.store import StoreStage
 from ingestion.domain.chunks import point_id
 from ingestion.domain.collections import TENANT_WIDE_ID, CollectionRef
+from ingestion.domain.ledger import ledger_id
 from ingestion.domain.reasons import EXEMPT_FROM_LIVENESS, HoldReason
 from ingestion.engine.context import EngineContext, need_queries, need_sweeps
 from ingestion.engine.control import quarantine_version
@@ -33,6 +34,7 @@ from ingestion.engine.erase import (
     delete_rows,
     fence_and_hide,
     ledger_and_publish,
+    read_placement,
     scope_prefixes,
     verify,
 )
@@ -353,7 +355,7 @@ async def sweep_j8(
     if ctx.durable is None:
         raise ValueError("J8 needs EngineContext.durable (LEDGER_BUCKET)")
     entries = await ctx.durable.entries()
-    found_data = replayed = resumed = skipped = malformed = 0
+    found_data = replayed = resumed = skipped = malformed = disagrees = 0
     for e in entries:
         try:
             scope, target, tenant = e["scope"], UUID(e["target_id"]), UUID(e["tenant_id"])
@@ -366,10 +368,21 @@ async def sweep_j8(
         completed = e.get("status") == "completed"
         if scope not in ("document_version", "tender", "tenant"):
             continue
-        if scope == "tenant":  # a tenant entry is acted on only while the registry agrees
+        if scope == "tenant":
+            # Valid only for its own tenant and under its own id (the path of the locked object).
+            if target != tenant or e["ledger_id"] != str(ledger_id("tenant", target)):
+                malformed += 1  # forged or damaged: nothing is written
+                continue
             status = await ctx.runner.run(tenant, partial(ctx.intake.peek_tenant, tenant_id=tenant))
-            if status not in ("purging", "purged") or target != tenant:
-                malformed += 1  # not being purged, or not its own tenant: nothing is written
+            if status not in ("purging", "purged"):
+                # The locked entry says a purge was authorised but the registry does not (a restore
+                # reverted it, or lost its row). Only the consumers may write the registry (the
+                # worker role has SELECT only, migration 0011), so nothing is written and nothing is
+                # erased here (M1): the disagreement is counted, and data a completed entry finds is
+                # reported (open-items B14).
+                disagrees += 1
+                if completed and await _data_left(ctx, tenant, scope, target, e["placement"]):
+                    found_data += 1
                 continue
         if completed:
             if await _data_left(ctx, tenant, scope, target, e["placement"]):
@@ -394,7 +407,7 @@ async def sweep_j8(
                 tenant, scope, target, UUID(e["ledger_id"]), "", soon if scope == "tenant" else 0
             )
             resumed += 1
-    return J8Result(len(entries), found_data, replayed, resumed, skipped, malformed)
+    return J8Result(len(entries), found_data, replayed, resumed, skipped, malformed, disagrees)
 
 
 async def _data_left(
@@ -436,12 +449,31 @@ async def _replay(
     if ctx.objects is None or ctx.caches is None:
         raise ValueError("a replay needs EngineContext.objects and .caches: it never skips a store")
     q = need_queries(ctx)
-    body = e["placement"] or {"tender_id": str(target), "collections": []}
-    cids = [UUID(c["collection_id"]) for c in body.get("collections", [])]
-    await ctx.runner.run(
-        tenant,
-        lambda tx: q.save_placement(tx, tenant, scope, target, cids, json.dumps(body)),
-    )
+    body = e["placement"]
+    rebuilt = False
+    if body and body.get("collections"):
+        cids = [UUID(c["collection_id"]) for c in body["collections"]]
+        await ctx.runner.run(
+            tenant,
+            lambda tx: q.save_placement(tx, tenant, scope, target, cids, json.dumps(body)),
+        )
+    else:
+        # An entry with no placement means the erase stopped before ``read_placement`` wrote it, so
+        # no delete step has run and the rows a restore brings back still name the collections.
+        # Rebuild the placement the way the normal path does (R&G unavailable is a ``Hold`` that
+        # reaches the caller); a non-empty placement already saved is never replaced by a smaller
+        # one.
+        saved = await ctx.runner.run(tenant, lambda tx: q.saved_placement(tx, scope, target))
+        if saved is None or not json.loads(saved).get("collections"):
+            await read_placement(ctx, tenant, scope, target)
+            rebuilt = True
+        if not finish and ctx.durable is not None and rebuilt:
+            # read_placement wrote a `running` object: the newest one must stay the completed entry
+            now = await ctx.runner.run(tenant, lambda tx: q.saved_placement(tx, scope, target))
+            kept = {k: v for k, v in e.items() if k != "ledger_id"}
+            await ctx.durable.put(
+                UUID(e["ledger_id"]), {**kept, "placement": json.loads(now) if now else {}}
+            )
     if scope == "document_version":
         await fence_and_hide(ctx, tenant, target)
     await delete_points(ctx, tenant, scope, target)

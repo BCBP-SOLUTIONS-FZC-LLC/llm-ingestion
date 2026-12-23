@@ -123,7 +123,7 @@ jobs:
       - name: Coverage gate (stack tier)
         id: gate
         env:
-          COVERAGE_THRESHOLD: 93  # unit + integration + e2e without the five peer test files and realmodel: 93.91% on macOS, 17 December 2026; the peers add four more points: `Validate / Peers` runs them on GitHub at 95, `make cover-check` on a developer machine. Raise it when GitHub's own number allows
+          COVERAGE_THRESHOLD: 95  # unit + integration + e2e without the five peer test files and realmodel: 97.87 on macOS, 23 December 2026; `Validate / Peers` runs everything on GitHub at the same 95, `make cover-check` on a developer machine. Raise it when GitHub's own number allows
         run: bash .github/scripts/coverage-gate.sh
 
       - name: What was running, if the tests failed
