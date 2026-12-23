@@ -8,6 +8,7 @@ This service has never been deployed to any environment and no version has been 
 
 ### Fixed
 
+- **CI (first run on the pull request).** The Temporal dev server's download folder is created before the server starts (`tests/support_temporal.py`; the SDK does not create it, so every Temporal test errored on a fresh runner), and `make vuln-check` ignores the one Pillow advisory that has no fixed release and no reachable code path (open item B13). The Peers job leaves out the six tests that read Tender's sealed objects (GitHub holds only the key backup) and the three OCR tests (R&G's pinned commit has no `ocr` class, open item B5); both still run locally.
 - **J3 keeps the event type of a dead letter that has no `document_version_id`.** `TenderPurged`, `TenderRestricted` and `TenantMembershipsPurged` lost their type when the version id could not be read, so an erase event was left as unroutable instead of paged (LLD 13.4). `tests/unit/test_dead_letter_read.py`.
 
 ### Added

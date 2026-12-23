@@ -26,6 +26,10 @@ INGEST_QUEUE, ERASE_QUEUE = "llm-ingestion", "llm-ingestion-erase"
 @pytest_asyncio.fixture(scope="session", loop_scope="session")
 async def temporal() -> AsyncIterator[WorkflowEnvironment]:
     """One dev server for the whole run."""
+    if (
+        DOWNLOAD_DIR
+    ):  # the SDK does not create the folder it downloads into: a fresh runner has none
+        os.makedirs(DOWNLOAD_DIR, exist_ok=True)
     async with await WorkflowEnvironment.start_local(download_dest_dir=DOWNLOAD_DIR) as env:
         yield env
 

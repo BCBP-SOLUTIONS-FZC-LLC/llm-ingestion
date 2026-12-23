@@ -215,6 +215,16 @@ jobs:
           IAM_REPO_DIR: ${{ github.workspace }}/.cache/iam-org-membership
           REQUIRE_FLOCI: '1'  # a missing floci fails a test instead of skipping it
           TEMPORAL_DOWNLOAD_DIR: ${{ runner.temp }}/temporal-dl
+          # Two things GitHub does not have, left out here and still run locally (where they fail,
+          # not skip, when the thing is missing). Tender's secret holds only key-backup.txt, not the
+          # sealed objects the first file reads. R&G's service at the pinned RG_REF has no `ocr` task
+          # class (their route is local and unmerged, open item B5): drop the three deselects when
+          # RG_REF moves to a commit that lists it.
+          PYTEST_ADDOPTS: >-
+            --ignore=tests/peers/test_source_read_tender_object.py
+            --deselect=tests/realmodel/test_ingest_gateway.py::test_a_scanned_page_is_read_through_the_real_ocr_route_and_cached
+            --deselect=tests/realmodel/test_ingest_gateway.py::test_a_stop_during_the_model_call_cancels_it_and_a_retry_resumes
+            --deselect=tests/realmodel/test_ingest_gateway.py::test_a_near_empty_scan_is_read_by_ocr_and_quarantined_as_empty
         run: make test-ci
 
       - name: Coverage gate (everything)

@@ -371,7 +371,12 @@ pin-base-images:
 
 .PHONY: vuln-check
 vuln-check:
-	$(UV) run --with pip-audit pip-audit --skip-editable
+	# CVE-2026-137940 (Pillow 13.0.0, GHSA-rr9w-vmjp-9cg9): an ImageMath integer divide or modulo of a
+	# mode-I TIFF crashes the process. No fixed Pillow release exists (13.0.0 is the latest on PyPI on
+	# 23 December 2026) and this service never calls ImageMath: Pillow is used only to flatten, resize and
+	# JPEG-encode rendered pages inside the parse sandbox (infrastructure/parsing/render.py). Remove the
+	# ignore when Pillow publishes a fix (open item B13).
+	$(UV) run --with pip-audit pip-audit --skip-editable --ignore-vuln CVE-2026-137940
 
 # -----------------------------
 # CI
