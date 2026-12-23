@@ -1,5 +1,5 @@
 {
-  "version": "0.3.0",
+  "version": "0.4.0",
   "shape": {
     "Admitted": {
       "kind": "model",
@@ -11,6 +11,13 @@
     "Cancelled": {
       "kind": "error",
       "base": "Exception"
+    },
+    "Chunked": {
+      "kind": "model",
+      "fields": {
+        "chunk_set_key": "str",
+        "chunks": "int"
+      }
     },
     "CollectionPlacement": {
       "kind": "model",
@@ -28,7 +35,9 @@
         "points": "int",
         "chunk_rows": "int",
         "versions": "int",
-        "tombstones": "int"
+        "tombstones": "int",
+        "objects": "int",
+        "caches": "int"
       }
     },
     "EngineContext": {
@@ -47,7 +56,24 @@
         "iam": "TenantStatus | None",
         "chunks": "Chunks | None",
         "intents": "Intents | None",
-        "tender_erase": "TenderErase | None"
+        "tender_erase": "TenderErase | None",
+        "objects": "WorkingStore | None",
+        "caches": "Caches | None",
+        "durable": "DurableLedger | None",
+        "starter": "WorkflowStarter | None",
+        "sweeps": "SweepQueries | None",
+        "dead_letters": "DeadLetters | None",
+        "roles": "Roles | None",
+        "limits": "Limits",
+        "sources": "ObjectStore | None",
+        "source_bucket": "str | None",
+        "decryptor": "SourceDecryptor | None",
+        "parser": "DocumentParser | None",
+        "ocr": "OcrReader | None",
+        "embedder": "Embedder | None",
+        "profiles": "ProfileCatalogue | None",
+        "count_tokens": "Callable[[str], int] | None",
+        "stages": "StageConfig | None"
       }
     },
     "EraseDecision": {
@@ -91,11 +117,92 @@
       "kind": "error",
       "base": "Exception"
     },
+    "J1Result": {
+      "kind": "model",
+      "fields": {
+        "quarantined": "int",
+        "not_cancelled": "int",
+        "alerts": "int"
+      }
+    },
+    "J2Result": {
+      "kind": "model",
+      "fields": {
+        "checked": "int",
+        "started": "int"
+      }
+    },
+    "J3Result": {
+      "kind": "model",
+      "fields": {
+        "redriven": "int",
+        "drained": "int",
+        "left": "int",
+        "erase_pages": "int"
+      }
+    },
+    "J4Result": {
+      "kind": "model",
+      "fields": {
+        "closed": "int"
+      }
+    },
+    "J5Result": {
+      "kind": "model",
+      "fields": {
+        "unfinished": "int",
+        "finished": "int"
+      }
+    },
+    "J6Report": {
+      "kind": "model",
+      "fields": {
+        "orphan_points": "int",
+        "missing_points": "int",
+        "empty_tsv_rows": "int",
+        "terminal_content": "int",
+        "orphan_objects": "int"
+      }
+    },
+    "J8Result": {
+      "kind": "model",
+      "fields": {
+        "entries": "int",
+        "found_data": "int",
+        "replayed": "int",
+        "resumed": "int",
+        "skipped_tenant": "int",
+        "malformed": "int",
+        "registry_disagrees": "int"
+      }
+    },
+    "Limits": {
+      "kind": "model",
+      "fields": {
+        "workflow_bound_s": "int",
+        "hold_liveness_bound_s": "int",
+        "cancel_ack_s": "float",
+        "j2_min_age_s": "int",
+        "dr_mode": "bool",
+        "tenant_purge_soak_s": "int"
+      }
+    },
     "OpenWork": {
       "kind": "model",
       "fields": {
         "cancel_ids": "tuple[str, ...]",
         "wait_ids": "tuple[str, ...]"
+      }
+    },
+    "Parsed": {
+      "kind": "model",
+      "fields": {
+        "ir_key": "str",
+        "pages": "int",
+        "pages_needs_review": "int",
+        "ocr_pages": "int",
+        "ocr_calls": "int",
+        "cache_hits": "int"
       }
     },
     "PlacementRead": {
@@ -136,6 +243,27 @@
         "moved": "bool"
       }
     },
+    "StageConfig": {
+      "kind": "model",
+      "fields": {
+        "parse": "ParseSettings",
+        "embed_batch_size": "int | None",
+        "embed_attempts": "int",
+        "payer": "str",
+        "residency_mode": "str | None",
+        "chunk_max_tokens": "int | None",
+        "max_source_bytes": "int"
+      }
+    },
+    "Stored": {
+      "kind": "model",
+      "fields": {
+        "chunks": "int",
+        "committed": "bool",
+        "indexed_notified": "bool",
+        "cancel_ids": "tuple[str, ...]"
+      }
+    },
     "Superseded": {
       "kind": "model",
       "fields": {
@@ -144,11 +272,23 @@
         "already": "bool"
       }
     },
+    "TenantErased": {
+      "kind": "model",
+      "fields": {
+        "passes": "int",
+        "points": "int",
+        "chunk_rows": "int",
+        "objects": "int",
+        "caches": "int"
+      }
+    },
     "Verified": {
       "kind": "model",
       "fields": {
         "points": "int",
-        "rows": "int"
+        "rows": "int",
+        "objects": "int",
+        "caches": "int"
       }
     },
     "VersionState": {
@@ -179,6 +319,92 @@
         ]
       },
       "returns": "Admitted"
+    },
+    "chunk": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "version_id": [
+          "UUID",
+          "required"
+        ],
+        "ir_key": [
+          "str",
+          "required"
+        ],
+        "heartbeat": [
+          "Beat | None",
+          "None"
+        ],
+        "stop": [
+          "Stop | None",
+          "None"
+        ],
+        "trace_id": [
+          "str",
+          "''"
+        ]
+      },
+      "returns": "Chunked"
+    },
+    "delete_caches": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "scope": [
+          "str",
+          "required"
+        ],
+        "target_id": [
+          "UUID",
+          "required"
+        ]
+      },
+      "returns": "Deleted"
+    },
+    "delete_objects": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "scope": [
+          "str",
+          "required"
+        ],
+        "target_id": [
+          "UUID",
+          "required"
+        ],
+        "heartbeat": [
+          "Callable[[Mapping[str, int]], None] | None",
+          "None"
+        ],
+        "stop": [
+          "Callable[[], bool] | None",
+          "None"
+        ]
+      },
+      "returns": "Deleted"
     },
     "delete_points": {
       "kind": "async function",
@@ -240,6 +466,40 @@
       },
       "returns": "Deleted"
     },
+    "embed_store": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "version_id": [
+          "UUID",
+          "required"
+        ],
+        "chunk_set_key": [
+          "str",
+          "required"
+        ],
+        "heartbeat": [
+          "Beat | None",
+          "None"
+        ],
+        "stop": [
+          "Stop | None",
+          "None"
+        ],
+        "trace_id": [
+          "str",
+          "''"
+        ]
+      },
+      "returns": "Stored"
+    },
     "erase_should_proceed": {
       "kind": "async function",
       "params": {
@@ -261,6 +521,44 @@
         ]
       },
       "returns": "EraseDecision"
+    },
+    "erase_tenant": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "close_work": [
+          "Callable[[OpenWork], Awaitable[bool]]",
+          "required"
+        ],
+        "not_before": [
+          "int",
+          "0"
+        ],
+        "now": [
+          "int | None",
+          "None"
+        ],
+        "heartbeat": [
+          "Callable[[Mapping[str, int]], None] | None",
+          "None"
+        ],
+        "stop": [
+          "Callable[[], bool] | None",
+          "None"
+        ],
+        "trace_id": [
+          "str",
+          "''"
+        ]
+      },
+      "returns": "TenantErased | EraseDecision"
     },
     "fence_and_hide": {
       "kind": "async function",
@@ -335,6 +633,46 @@
         ]
       },
       "returns": "OpenWork"
+    },
+    "list_tenants": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ]
+      },
+      "returns": "list[UUID]"
+    },
+    "parse": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "version_id": [
+          "UUID",
+          "required"
+        ],
+        "heartbeat": [
+          "Beat | None",
+          "None"
+        ],
+        "stop": [
+          "Stop | None",
+          "None"
+        ],
+        "trace_id": [
+          "str",
+          "''"
+        ]
+      },
+      "returns": "Parsed"
     },
     "prepare_reindex": {
       "kind": "async function",
@@ -501,6 +839,116 @@
         ]
       },
       "returns": "Superseded"
+    },
+    "sweep_j1": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ]
+      },
+      "returns": "J1Result"
+    },
+    "sweep_j2": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ],
+        "limit": [
+          "int",
+          "500"
+        ]
+      },
+      "returns": "J2Result"
+    },
+    "sweep_j3": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "max_messages": [
+          "int",
+          "100"
+        ]
+      },
+      "returns": "J3Result"
+    },
+    "sweep_j4": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ]
+      },
+      "returns": "J4Result"
+    },
+    "sweep_j5": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ]
+      },
+      "returns": "J5Result"
+    },
+    "sweep_j6": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "tenant_id": [
+          "UUID",
+          "required"
+        ]
+      },
+      "returns": "J6Report"
+    },
+    "sweep_j8": {
+      "kind": "async function",
+      "params": {
+        "ctx": [
+          "EngineContext",
+          "required"
+        ],
+        "replay": [
+          "bool",
+          "False"
+        ],
+        "soak_days": [
+          "int",
+          "3"
+        ],
+        "tenants": [
+          "Collection[UUID] | None",
+          "None"
+        ]
+      },
+      "returns": "J8Result"
     },
     "verify": {
       "kind": "async function",

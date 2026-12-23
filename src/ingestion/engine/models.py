@@ -92,8 +92,9 @@ class ReindexPlan:
 class EraseDecision:
     """``erase_should_proceed``: ``proceed``, ``abandon``, ``wait`` (``seconds``) or ``refuse``.
 
-    ``code`` is set for ``refuse`` only: ``iam_unreachable``, ``iam_denied``, ``iam_error`` or
-    ``iam_not_configured``.
+    ``code`` is set for ``refuse``: ``iam_unreachable``, ``iam_denied``, ``iam_error`` or
+    ``iam_not_configured``; and for the ``wait`` of the soak: ``tenant_soak`` (IAM's ``wait``, a
+    ``200``, has none: the workflow refuses after the second of those only).
     """
 
     decision: str
@@ -134,6 +135,8 @@ class Deleted:
     chunk_rows: int
     versions: int = 0
     tombstones: int = 0
+    objects: int = 0  # ``delete_objects``: S3 object versions and delete markers
+    caches: int = 0  # ``delete_caches``: Valkey keys
 
 
 @dataclass(frozen=True)
@@ -142,6 +145,8 @@ class Verified:
 
     points: int
     rows: int
+    objects: int = 0  # S3 object versions and delete markers under the scope's prefixes
+    caches: int = 0  # Valkey keys of the scope
 
 
 @dataclass(frozen=True)
@@ -150,3 +155,146 @@ class Published:
 
     closed: bool
     events: int
+
+
+@dataclass(frozen=True)
+class TenantErased:
+    """``erase_tenant``: the passes it took (the last two found nothing) and what it removed."""
+
+    passes: int
+    points: int
+    chunk_rows: int
+    objects: int
+    caches: int
+
+
+@dataclass(frozen=True)
+class J1Result:
+    """Sweep J1 (stuck versions).
+
+    ``quarantined`` versions; ``not_cancelled`` left because their workflow did not acknowledge
+    a cancel; ``alerts`` are holds that alert instead of quarantining (``collection_frozen``,
+    ``admission``, ``key_access_denied``: exempt from the liveness bound, ST-2).
+    """
+
+    quarantined: int
+    not_cancelled: int
+    alerts: int
+
+
+@dataclass(frozen=True)
+class J2Result:
+    """Sweep J2 (orphaned start): `received` versions past the interval, and those it started."""
+
+    checked: int
+    started: int
+
+
+@dataclass(frozen=True)
+class J3Result:
+    """Sweep J3 (dead-letter drain).
+
+    Dead letters ``redriven``, poison handovers quarantined as ``dlq_drained`` (``drained``),
+    messages ``left`` on the queue, and ``erase_pages``: erase events, which are never drained.
+    """
+
+    redriven: int
+    drained: int
+    left: int
+    erase_pages: int
+
+
+@dataclass(frozen=True)
+class J4Result:
+    """Sweep J4 (the ``reindex_request`` half): requests closed ``failed`` after the bound."""
+
+    closed: int
+
+
+@dataclass(frozen=True)
+class J5Result:
+    """Sweep J5: `indexed` versions that were unfinished, and how many this pass finished."""
+
+    unfinished: int
+    finished: int
+
+
+@dataclass(frozen=True)
+class J6Report:
+    """Sweep J6, report only (it repairs nothing): what Qdrant, rows and S3 disagree on."""
+
+    orphan_points: int
+    missing_points: int
+    empty_tsv_rows: int
+    terminal_content: int
+    orphan_objects: int
+
+    @property
+    def clean(self) -> bool:
+        """True when every count is zero."""
+        counts = (
+            self.orphan_points, self.missing_points, self.empty_tsv_rows,
+            self.terminal_content, self.orphan_objects,
+        )  # fmt: skip
+        return not any(counts)
+
+
+@dataclass(frozen=True)
+class J8Result:
+    """Sweep J8 (the ledger check).
+
+    ``entries`` read from S3; ``found_data`` completed ones that still found data (erased again
+    when ``replay``, counted in ``replayed``); ``resumed`` incomplete ones taken up; and
+    ``skipped_tenant`` tenant erases left to the gate (a tenant purge is not replayed blind);
+    ``malformed`` entries that name no scope, target or tenant, or a tenant entry whose target is
+    not its own tenant or whose id is not the one its scope and target give (read, counted, never
+    acted on); ``registry_disagrees`` valid tenant entries whose tenant the registry does not
+    call `purging` or `purged` (a restore reverted it): counted, nothing written or erased.
+    """
+
+    entries: int
+    found_data: int
+    replayed: int
+    resumed: int
+    skipped_tenant: int
+    malformed: int = 0
+    registry_disagrees: int = 0
+
+
+@dataclass(frozen=True)
+class Parsed:
+    """``parse``: where the IR is (an object key in our working bucket) and what the run did.
+
+    Counts only. ``ocr_pages`` are the pages lane B read (cache hits included); ``ocr_calls`` are
+    the Gateway calls this run made; ``cache_hits`` are pages a former attempt had finished.
+    """
+
+    ir_key: str
+    pages: int
+    pages_needs_review: int
+    ocr_pages: int
+    ocr_calls: int
+    cache_hits: int
+
+
+@dataclass(frozen=True)
+class Chunked:
+    """``chunk``: where the chunk set is (OQ-20: our working bucket) and how many chunks."""
+
+    chunk_set_key: str
+    chunks: int
+
+
+@dataclass(frozen=True)
+class Stored:
+    """``embed_store``: steps 1 to 11 of LLD 7.7, and the lower versions to cancel (EA-7).
+
+    ``cancel_ids`` are ``ingest:{document_version_id}:{attempt}`` of every lower version of the
+    same document that is still `received` or `parsing`: the workflow cancels them and then calls
+    ``supersede_after_cancel`` for each.
+    """
+
+    chunks: int
+    committed: bool
+    indexed_notified: bool
+    cancel_ids: tuple[str, ...] = ()

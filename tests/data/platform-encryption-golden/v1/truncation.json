@@ -1,0 +1,141 @@
+{
+  "data_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "description": "Mutations of a sealed object. base_plaintext_size defines the object; mutation.op is applied to its sealed bytes; the reader is given expect (the TRUE size and SHA-256 unless overridden) and must fail with the class in result. Ops: none, flip_tag(part), flip_ciphertext(part), swap_parts(a,b), drop_part(part), drop_last_part, extra_part(copy of part 1), trailing_byte, truncate_mid_part(part: cut the part in half), short_final(bytes), wrong_size(delta), wrong_sha256.",
+  "nonce": "4 zero bytes then uint64be(part number), parts numbered from 1; no associated data",
+  "part_size": 8388608,
+  "plaintext_rule": "byte[i] = (i * 131 + 7) mod 256, for i = 0 .. n-1",
+  "protocol": "platform-encryption v1",
+  "tag_size": 16,
+  "vectors": [
+    {
+      "base_plaintext_size": 100,
+      "mutation": {
+        "op": "none"
+      },
+      "name": "unmodified single part",
+      "result": "verified"
+    },
+    {
+      "base_plaintext_size": 16777226,
+      "mutation": {
+        "op": "none"
+      },
+      "name": "unmodified three parts",
+      "result": "verified"
+    },
+    {
+      "base_plaintext_size": 100,
+      "mutation": {
+        "op": "flip_tag",
+        "part": 1
+      },
+      "name": "flipped tag",
+      "result": "tampered"
+    },
+    {
+      "base_plaintext_size": 100,
+      "mutation": {
+        "op": "flip_ciphertext",
+        "part": 1
+      },
+      "name": "flipped ciphertext byte",
+      "result": "tampered"
+    },
+    {
+      "base_plaintext_size": 8388618,
+      "mutation": {
+        "op": "flip_tag",
+        "part": 2
+      },
+      "name": "flipped tag in part 2",
+      "result": "tampered"
+    },
+    {
+      "base_plaintext_size": 8388618,
+      "mutation": {
+        "a": 1,
+        "b": 2,
+        "op": "swap_parts"
+      },
+      "name": "swapped parts",
+      "result": "tampered"
+    },
+    {
+      "base_plaintext_size": 16777226,
+      "mutation": {
+        "op": "drop_part",
+        "part": 2
+      },
+      "name": "missing middle part",
+      "result": "tampered"
+    },
+    {
+      "base_plaintext_size": 8388618,
+      "mutation": {
+        "op": "drop_last_part"
+      },
+      "name": "dropped final part",
+      "result": "tampered"
+    },
+    {
+      "base_plaintext_size": 8388618,
+      "mutation": {
+        "op": "extra_part"
+      },
+      "name": "extra trailing part",
+      "result": "tampered"
+    },
+    {
+      "base_plaintext_size": 100,
+      "mutation": {
+        "op": "trailing_byte"
+      },
+      "name": "one trailing byte",
+      "result": "tampered"
+    },
+    {
+      "base_plaintext_size": 8388618,
+      "mutation": {
+        "op": "truncate_mid_part",
+        "part": 2
+      },
+      "name": "truncated mid-part",
+      "result": "tampered"
+    },
+    {
+      "base_plaintext_size": 100,
+      "mutation": {
+        "bytes": 15,
+        "op": "short_final"
+      },
+      "name": "final part shorter than the tag",
+      "result": "tampered"
+    },
+    {
+      "base_plaintext_size": 100,
+      "mutation": {
+        "delta": 1,
+        "op": "wrong_size"
+      },
+      "name": "wrong expected size (+1)",
+      "result": "tampered"
+    },
+    {
+      "base_plaintext_size": 100,
+      "mutation": {
+        "delta": -1,
+        "op": "wrong_size"
+      },
+      "name": "wrong expected size (-1)",
+      "result": "tampered"
+    },
+    {
+      "base_plaintext_size": 100,
+      "mutation": {
+        "op": "wrong_sha256"
+      },
+      "name": "wrong expected SHA-256",
+      "result": "tampered"
+    }
+  ]
+}

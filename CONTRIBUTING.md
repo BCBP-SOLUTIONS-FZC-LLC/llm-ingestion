@@ -4,7 +4,7 @@ This is an internal LLM-subsystem microservice for the XpertPMS platform. This g
 
 ## Prerequisites
 
-- Python 3.15+ (matches `requires-python`; ruff and mypy target 3.15; `.python-version` is `3.15`; CI and the image run 3.15.2). `asyncpg` 0.31 has no wheel for 3.15, so a C toolchain builds it on first install.
+- Python 3.14+ (matches `requires-python`; ruff and mypy target 3.14; `.python-version` is `3.14`; the image runs 3.14.11 and CI the latest 3.14 patch). Every locked dependency has a wheel for 3.14, so no C toolchain is needed. R&G still requires 3.15: `make rg-checkout` builds R&G's own venv on 3.15 (uv ignores our `.python-version` for a project that requires 3.15; checked with `uv sync --locked --dry-run` on R&G's `pyproject.toml` and `uv.lock`), and the workflows set `UV_PYTHON=3.15.2` for that one step because `setup-uv` exports 3.14.11 for every later step (without it `uv sync` refuses R&G's project).
 - Docker (the compose stack and the integration tests need it)
 - `make`. [`uv`](https://docs.astral.sh/uv/) is installed into `.venv` by `make setup` (pinned `0.13.6`, as CI uses) if it is not on your `PATH`
 - The platform libraries `platform-fastapicommon`, `pgcommon` and `eventcommon`. `uv.lock` resolves them from `https://pypi.org/simple`, so no private index or token is needed.
@@ -105,7 +105,7 @@ The folders are R&G's, and a folder says what is under test, not what it needs (
 | `unit` | pure rules and adapters, no service |
 | `api` | the app built with `create_app` / `build_app` and called through `TestClient`: route authentication, route contract, start-up |
 | `events` | the event contracts: `schemas/events` against `api/asyncapi.yaml` |
-| `architecture` | the import and metric rules (DEP-1 to DEP-9, CI-6) |
+| `architecture` | the import and metric rules (DEP-1 to DEP-11, CI-6) |
 | `isolation`, `repository` | tenant isolation, triggers, grants, the read view and migrations on real Postgres |
 | `integration` | the stages and sweeps (use cases) on the real stack |
 | `e2e` | the real app over real Postgres: routes I-1 to I-5, the API process |
@@ -117,7 +117,7 @@ Not copied from R&G: `usecase` (R&G's runs use cases on in-memory fakes, which t
 
 - **No fakes.** A test proves a behaviour against the real thing: the real Postgres with row-level security, the real Qdrant, R&G's real service, the real IAM image, a real OpenBao. A peer's own stub for a service that is not finished may be used and must be recorded in `docs/build-tracker.md` section 4b. Do not write a stand-in for a peer, and do not add an AWS emulator, without the owner's word. Fault injection that wraps a real port is fine.
 - **Evidence.** A build-tracker row is ticked `[l]` (built) when `make ci` is green, and `[x]` (proven) only on the real thing. Recount the ticks after every change and write the command that ran in section 6.
-- **Coverage.** `make cover-check` runs unit and integration in one coverage run and enforces **95 percent** (98.36 percent measured on 16 December 2026); `make ci-full` includes it. GitHub runs the tests that need only the stack and R&G's service (unit, integration, e2e; `make cover-stack`, 93 percent, 93.62 measured) and leaves out the peer tests that need IAM, the Gateway or Tender's key. `Validate / Peers` runs everything at 95 percent once its prerequisites are supplied. New code needs tests that keep both numbers; never lower a floor to pass (`.github/scripts/coverage-gate.sh`).
+- **Coverage.** `make cover-check` runs unit and integration in one coverage run and enforces **95 percent** (98.36 percent measured on 16 December 2026); `make ci-full` includes it. GitHub runs the tests that need only the stack and R&G's service (unit, integration, e2e; `make cover-stack`, 95 percent, 97.87 measured on 23 December 2026) and leaves out the peer tests that need IAM, the Gateway or Tender's key. `Validate / Peers` runs everything at 95 percent once its prerequisites are supplied. New code needs tests that keep both numbers; never lower a floor to pass (`.github/scripts/coverage-gate.sh`).
 - **Isolation tests are merge-blocking** (LLD 18.5): tenant A never sees tenant B, on both stores.
 
 ## Linting
@@ -136,6 +136,7 @@ Ruff selects `E F I UP B D ANN` at line length 100. The two vendored trees (`src
 - No `SET app.tenant_id` outside `SET LOCAL` or `set_config(..., true)` inside a transaction (`make rls-check`, CI-2). A session-wide setting leaks across pooled PgBouncer backends.
 - No database driver (`asyncpg`, `psycopg`, `sqlalchemy`) imported anywhere in `src/ingestion` (DEP-4): every connection, setting and operation goes through `pgcommon`. Events, the outbox and the dedup of processed messages go through `eventcommon` only (DEP-9): consume with `Store.process` behind the `Once` port, never SQL on `processed_events`, `outbox_events` or `outbox_dead_letters`. `qdrant_client` only in `infrastructure/qdrant` and the vendored `corpusscope`. HTTP clients built in `infrastructure`, always with `forward_identity=False` (the key service is the one documented exception: plain httpx, because the platform factory forwards identity headers).
 - Logs, metrics and traces go through `fastapicommon` only (DEP-8): no `logging`, `structlog`, `prometheus_client` or `opentelemetry` import and no `print` in `src/ingestion`; the architecture test fails on one. Use `fastapicommon.logging.get_logger`, `fastapicommon.metrics.new_counter` and friends, and `fastapicommon.telemetry.new_tracer`.
+- No cipher code of ours (DEP-11): the key unwrap and the verifying decrypt are Platform's `platform-encryption`, imported only by `infrastructure/decrypt.py`; no `cryptography` import. Tests may use the library's write side to make objects (`tests/support_encryption.py`); production code stays decrypt only.
 - No document content, id, tenant, tender or version in a log field or a metric label (LLD 15.3 lists the only label names allowed). No key or token in a log, ever.
 - No plaintext data key outside the decrypt function (DEP-7).
 - A delete, scroll or count on Qdrant goes through `corpusscope` with all four scope fields and the shard key. Never tender-wide or tenant-wide.
@@ -169,7 +170,7 @@ Base new branches off the latest `main`.
 - [ ] `make ci` passes locally (`lock-check`, `fmt-check`, `lint`, `typecheck`, `rls-check`, `route-check`, `error-contract-check`, `test`, `build`), mirroring CI
 - [ ] `make test-integration` passes if you touched a store, a route, a migration, a peer client or the engine
 - [ ] New public functions have type annotations and docstrings
-- [ ] New behaviour is covered by tests in the right tier; `make cover-stack` (93 percent) passes, and `make cover-check` (95 percent over everything) when you touched the key service, the IAM or Gateway clients or the peers' tests
+- [ ] New behaviour is covered by tests in the right tier; `make cover-stack` (95 percent) passes, and `make cover-check` (95 percent over everything) when you touched the key service, the IAM or Gateway clients or the peers' tests
 - [ ] Contract changes made in the contract files, the contracts register and the LLD together
 - [ ] `CHANGELOG.md` *Unreleased* updated (`changelog-check.yml` fails PRs that touch `src/`, `migrations/` or `schemas/` without it)
 - [ ] `uv.lock` updated if dependencies changed (`make lock-check`)
@@ -195,7 +196,7 @@ test(rls): add a cross-tenant read through the chunk view
 
 **On push to `main` and on pull requests** (`.github/workflows/ci.yml`, skipped for Markdown-only changes):
 
-1. `validate-test` checks out R&G's pinned commit (with the organisation's `GO_PRIVATE_TOKEN`, in that one step), starts the compose stack and R&G's service, runs `make test-ci-stack` (unit, integration and e2e in one coverage run, with the per-file table) and enforces 93 percent.
+1. `validate-test` checks out R&G's pinned commit (with the organisation's `GO_PRIVATE_TOKEN`, in that one step), starts the compose stack and R&G's service, runs `make test-ci-stack` (unit, integration and e2e in one coverage run, with the per-file table) and enforces 95 percent.
 2. `validate-quality` runs the lockfile check, `uv sync --locked`, `uv pip check`, the row-security grep, format, lint, `mypy --strict`, the Dockerfile digest check and `pip-audit`, in parallel with `validate-dependencies` (OWASP Dependency-Check at CVSS 7, using the organisation's `NVD_API_KEY`; skipped with a notice on a pull request that has no secret access).
 3. `build-image` (`Build image (cache)`: Hadolint, then the cached build), then `trivy` (`Trivy CVE scan`: CRITICAL or HIGH with a fix fails) and `smoke` (`Smoke tests`: the migration Job and the API boot against the compose Postgres, PgBouncer, Qdrant and OpenBao, `/ready` is 200, the image runs as uid 10001, and `/ready` turns 503 with `/live` still 200 when Qdrant stops).
 4. `pr-summary` waits for `validate-peers` and posts the results on pull requests, with the whole-suite coverage (the number `make test-ci` prints). It runs even if Peers fails, and says so.

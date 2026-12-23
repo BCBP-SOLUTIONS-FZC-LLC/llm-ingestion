@@ -90,7 +90,11 @@ async def test_a_deployed_worker_pod_builds_the_engine_without_the_api_only_addr
         for k in ("TENDER_QUEUE_URL", "IAM_PURGE_QUEUE_URL", "MIGRATION_DATABASE_URL"):
             monkeypatch.delenv(k, raising=False)
         if role == "ingest":
-            held["key_service_base_url"] = "http://ks.invalid"
+            import certifi  # noqa: PLC0415 - the library wants a CA file and a role outside local
+
+            held["openbao_addr"] = "https://ks.invalid"
+            held["openbao_ca_file"] = certifi.where()
+            held["openbao_auth_role"] = "ingestion-ingest"
         settings = Settings(  # type: ignore[call-arg]
             _env_file=None, environment="prod", worker_role=role,
             database_url=dsn, qdrant_url=QDRANT, rg_base_url=RG_URL, **held,

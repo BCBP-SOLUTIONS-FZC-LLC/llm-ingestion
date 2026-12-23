@@ -1,0 +1,16 @@
+{
+  "data_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "description": "An empty object is exactly one sealed part holding only the 16-byte tag (nonce part 1).",
+  "expect": {
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "size": 0
+  },
+  "nonce": "4 zero bytes then uint64be(part number), parts numbered from 1; no associated data",
+  "part_count": 1,
+  "part_size": 8388608,
+  "plaintext_rule": "byte[i] = (i * 131 + 7) mod 256, for i = 0 .. n-1",
+  "protocol": "platform-encryption v1",
+  "sealed_hex": "367ef8288831557408e102950a16e26a",
+  "sealed_len": 16,
+  "tag_size": 16
+}

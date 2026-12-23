@@ -77,7 +77,7 @@ def test_the_parse_budget_must_be_below_the_workflow_bound(monkeypatch: pytest.M
 WORKER_NEEDS = {
     "ingest": set(FULL) - {"TENDER_QUEUE_URL", "IAM_PURGE_QUEUE_URL", "MIGRATION_DATABASE_URL"},
     "erase": set(FULL)
-    - {"TENDER_QUEUE_URL", "IAM_PURGE_QUEUE_URL", "MIGRATION_DATABASE_URL", "KEY_SERVICE_BASE_URL"},
+    - {"TENDER_QUEUE_URL", "IAM_PURGE_QUEUE_URL", "MIGRATION_DATABASE_URL", "OPENBAO_ADDR"},
 }
 
 
@@ -103,8 +103,8 @@ def test_a_worker_missing_a_value_its_role_needs_still_stops(
 def test_the_key_service_address_is_still_required_of_the_ingest_role(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    env = {k: v for k, v in FULL.items() if k != "KEY_SERVICE_BASE_URL"}
-    with pytest.raises(ValidationError, match="KEY_SERVICE_BASE_URL"):
+    env = {k: v for k, v in FULL.items() if k != "OPENBAO_ADDR"}
+    with pytest.raises(ValidationError, match="OPENBAO_ADDR"):
         _settings(monkeypatch, env | {"APP_ENV": "prod", "WORKER_ROLE": "ingest"})
 
 
@@ -117,3 +117,34 @@ def test_no_role_still_needs_every_address(monkeypatch: pytest.MonkeyPatch) -> N
 def test_an_unknown_worker_role_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValidationError, match="worker_role"):
         _settings(monkeypatch, FULL | {"APP_ENV": "prod", "WORKER_ROLE": "promote"})
+
+
+@pytest.mark.parametrize("name", ["S3_ENDPOINT_URL", "AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_SQS"])
+@pytest.mark.parametrize("env", ["staging", "prod", ""])
+def test_an_emulator_address_is_refused_outside_local(
+    monkeypatch: pytest.MonkeyPatch, name: str, env: str
+) -> None:
+    """The SDK reads ``AWS_ENDPOINT_URL*`` by itself, so the check reads the environment too."""
+    base = FULL | {name: "http://localhost:24566"} | ({"APP_ENV": env} if env else {})
+    with pytest.raises(ValidationError, match=name):
+        _settings(monkeypatch, base)
+
+
+@pytest.mark.parametrize("env", ["local", "dev", "test"])
+def test_an_emulator_address_is_allowed_in_a_local_run(
+    monkeypatch: pytest.MonkeyPatch, env: str
+) -> None:
+    s = _settings(
+        monkeypatch,
+        {"APP_ENV": env, "S3_ENDPOINT_URL": "http://localhost:24566", "SOURCE_BUCKET": "src"},
+    )
+    assert (s.s3_endpoint_url, s.source_bucket) == ("http://localhost:24566", "src")
+
+
+def test_the_new_addresses_do_not_stop_a_worker_or_the_api_from_starting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``TEMPORAL_ADDRESS``, ``SOURCE_BUCKET`` and the topic are not required outside local: the
+    workers build ``Settings`` too and need none of them; the process that uses one checks it."""
+    s = _settings(monkeypatch, FULL | {"APP_ENV": "prod"})
+    assert (s.temporal_address, s.source_bucket, s.document_events_topic_arn) == (None,) * 3

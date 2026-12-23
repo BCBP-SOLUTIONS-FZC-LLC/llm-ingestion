@@ -20,9 +20,7 @@ from ingestion.domain.collections import (
 )
 from ingestion.infrastructure.gateway_client import GatewayClient
 from ingestion.infrastructure.iam_client import IamClient
-from ingestion.infrastructure.key_service import OpenBaoKeyService
 from ingestion.infrastructure.rg_client import RgClient
-from tests import support_tender_object as t
 from tests.support_stack import RG_URL
 
 pytestmark = pytest.mark.integration
@@ -112,17 +110,3 @@ async def test_iam_not_answering_is_no_status_so_a_purge_never_proceeds() -> Non
         assert await c.tenant_status_code(uuid.uuid4()) is None
     finally:
         await c.aclose()
-
-
-async def test_the_key_service_answering_with_a_body_that_is_not_json_does_not_unwrap() -> None:
-    from ingestion.domain.key_context import Unwrapped
-
-    svc = OpenBaoKeyService(t.OPENBAO_URL, t.prepare_openbao(), 5, transport=Recorder(NOT_JSON))
-    try:
-        out = await svc.unwrap(
-            t.TENANT, t.object_key(t.A), t.A.wrapped_key,
-            document_version_id=uuid.uuid4(), event_id=uuid.uuid4(), correlation_id="c",
-        )  # fmt: skip
-        assert not isinstance(out, Unwrapped)
-    finally:
-        await svc.aclose()

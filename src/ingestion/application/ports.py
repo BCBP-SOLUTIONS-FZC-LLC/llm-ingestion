@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
 from uuid import UUID
@@ -15,9 +16,11 @@ from ingestion.domain.collections import (
     ResolveOutcome,
 )
 from ingestion.domain.embedding import EmbedOutcome
+from ingestion.domain.embedding_profile import EmbeddingProfile
 from ingestion.domain.intake import Existing, VersionReceived
-from ingestion.domain.key_context import UnwrapOutcome
+from ingestion.domain.ir import IrPage
 from ingestion.domain.lifecycle import State
+from ingestion.domain.ocr import OcrOutcome
 from ingestion.domain.tombstone import Tombstone, TombstoneStatus
 from ingestion.domain.versions import Placement, PlacementValues, VersionRow
 
@@ -86,30 +89,6 @@ class CollectionResolver(Protocol):
         ...
 
 
-class KeyService(Protocol):
-    """The key service's transit engine (LLD 14.3, check 6)."""
-
-    async def unwrap(
-        self,
-        tenant_id: UUID,
-        object_key: str,
-        wrapped_data_key: str,
-        *,
-        document_version_id: UUID,
-        event_id: UUID,
-        correlation_id: str,
-    ) -> UnwrapOutcome:
-        """The plain data key, held in memory only, or why not.
-
-        Every call that reaches the key service leaves one audit line with the tenant, the
-        version, the key row id, the purpose, the key version, the authorised event id, the
-        outcome and ``correlation_id``, never a key (Platform's PE-OQ-11, its LLD 10.4 control 5).
-
-        Raises ``KeyContextError`` when ``object_key`` has no key row id.
-        """
-        ...
-
-
 class Embedder(Protocol):
     """The Gateway ``embed`` route (LLD 7.6)."""
 
@@ -167,6 +146,10 @@ class VectorIndex(Protocol):
 
     async def set_role(self, ref: CollectionRef, document_version_id: UUID, role: str) -> None:
         """Set ``document_role`` on a version's points."""
+        ...
+
+    async def generation_point_ids(self, ref: CollectionRef) -> set[str]:
+        """Every point id of the collection at the generation, under the scoped filter (J6)."""
         ...
 
     async def delete_generation(self, ref: CollectionRef) -> None:
@@ -408,8 +391,64 @@ class Roles(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class LedgerEntry:
+    """One ``erasure_ledger`` row: what a starter needs (ids and a time, never content)."""
+
+    ledger_id: UUID
+    status: str  # intent, running or completed
+    started_at: datetime
+    placement: str = "{}"  # JSON, the saved placement
+    counts: str = "{}"  # JSON
+
+
+class WorkflowStarter(Protocol):
+    """Starts the Ingestion Workers' workflows by name (LLD 9.1, ST-4); imports none of their code.
+
+    Both calls are idempotent: a start of an id that is already running (or, for an ingest, ended)
+    is success and answers ``False``; ``True`` means this call started it. A Temporal that cannot
+    be reached raises, and the caller does not acknowledge its message.
+    """
+
+    async def start_ingest(
+        self, tenant_id: UUID, version_id: UUID, attempt: int, trace_id: str, correlation_id: str
+    ) -> bool:
+        """``IngestVersionWorkflow`` with id ``ingest:{version_id}:{attempt}``."""
+        ...
+
+    async def is_open(self, workflow_id: str) -> bool:
+        """Whether a run under this id is still open (J1 and J3 never act on a live workflow)."""
+        ...
+
+    async def cancel(self, workflow_id: str, ack_timeout_s: float) -> bool:
+        """Ask the run to cancel and wait for it to close; True when it is closed (ST-4).
+
+        A workflow id that does not exist is closed. False means no acknowledgement in time.
+        """
+        ...
+
+    async def start_erase(
+        self,
+        tenant_id: UUID,
+        scope: str,
+        target_id: UUID,
+        ledger_id: UUID,
+        trace_id: str,
+        not_before: int,
+    ) -> bool:
+        """``EraseScopeWorkflow``, id ``erase:{scope}:{target_id}``.
+
+        ``not_before`` is epoch seconds, zero except for a tenant (the end of its soak).
+        """
+        ...
+
+
 class Ledger(Protocol):
     """The erasure ledger's working copy and the registry flip (LLD 8)."""
+
+    async def entry(self, tx: Tx, scope: str, target_id: UUID) -> LedgerEntry | None:
+        """The ledger row of the scope and target, or None."""
+        ...
 
     async def write_intent(
         self, tx: Tx, tenant_id: UUID, scope: str, target_id: UUID
@@ -539,3 +578,141 @@ class NullObserver:
 
     def quarantined(self, reason: str, klass: str) -> None:
         """No-op."""
+
+
+class WorkingStore(Protocol):
+    """Our working bucket (``S3_BUCKET``, LLD 4.6): the intermediates the erase deletes."""
+
+    async def put(self, key: str, body: bytes) -> None:
+        """Write one object (a new version of ``key`` when it exists: the bucket is versioned).
+
+        Raises ``ObjectUnavailable`` or ``ObjectFailure`` from ``application.source``.
+        """
+        ...
+
+    async def get(self, key: str) -> bytes | None:
+        """The latest version of ``key``, or None when it is not there."""
+        ...
+
+    async def count(self, prefix: str) -> int:
+        """Object versions and delete markers under ``prefix``."""
+        ...
+
+    async def delete_prefix(self, prefix: str) -> int:
+        """Delete every version and marker under ``prefix``; how many went."""
+        ...
+
+    async def ingestion_version_ids(self, tenant_id: UUID) -> set[UUID]:
+        """Version ids named by the keys under ``{tenant}/ingestion/`` (J6, report only)."""
+        ...
+
+
+class Caches(Protocol):
+    """Valkey keys ``{tenant_id}:{cache}:{discriminator}`` (LLD 4.6)."""
+
+    async def count(self, tenant_id: UUID, ids: Sequence[str] | None) -> int:
+        """Keys of the scope; ``ids`` None is the whole tenant."""
+        ...
+
+    async def delete(self, tenant_id: UUID, ids: Sequence[str] | None) -> int:
+        """Delete them; how many went."""
+        ...
+
+
+class DurableLedger(Protocol):
+    """The erasure ledger in S3 under Object Lock (LLD 8.6): the copy a restore cannot undo."""
+
+    async def put(self, ledger_id: UUID, entry: dict[str, Any]) -> str:
+        """Write one locked version of ``ledger/{ledger_id}.json``; its version id."""
+        ...
+
+    async def entries(self) -> list[dict[str, Any]]:
+        """The latest version of every entry, read from S3 and never from the database."""
+        ...
+
+
+@dataclass(frozen=True)
+class DeadLetter:
+    """One message of a dead-letter queue, as received."""
+
+    receipt: str
+    body: str
+    attributes: dict[str, str]  # string attributes; ``DLQReason`` is set for a poison message
+
+
+class DeadLetters(Protocol):
+    """The dead-letter queue of ``tender-llm-ingestion-q`` (sweep J3)."""
+
+    async def receive(self, max_messages: int = 10) -> list[DeadLetter]:
+        """Messages, invisible to others for a while."""
+        ...
+
+    async def redrive(self, m: DeadLetter) -> None:
+        """Send the body back to the source queue, then delete the dead letter."""
+        ...
+
+    async def delete(self, m: DeadLetter) -> None:
+        """Remove the dead letter."""
+        ...
+
+    async def release(self, m: DeadLetter) -> None:
+        """Leave it: visible again at once."""
+        ...
+
+
+@dataclass(frozen=True)
+class ParsedDoc:
+    """What one sandboxed parse returns (LLD 7.3): the pages read, and the pages left for OCR."""
+
+    kind: str  # a ``domain.sniff.Kind`` value
+    lane: str | None  # the lane the kind starts in; None for a refused kind
+    count: int | None  # pages of a paginated source; None for Word, sheets, CSV, text
+    pages: tuple[IrPage, ...]
+    ocr: tuple[tuple[int, str], ...]  # (page number, why it goes to lane B), in page order
+    mismatch: bool = False  # the declared type disagreed with the content: a warning
+
+
+class ParseRefusal(Exception):
+    """The sandboxed reader refused: ``code`` is a cause of LLD 22.2 (``corrupt_file``, ...)."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+class DocumentParser(Protocol):
+    """Parses and renders an untrusted document in the parser sandbox (SEC-18).
+
+    Both calls raise ``ParseRefusal`` (a code), ``sandbox.LimitExceeded`` (a cap) or
+    ``sandbox.ChildStopped`` (``stop`` turned true while the child ran). The caller never opens the
+    bytes itself.
+    """
+
+    async def parse(
+        self, data: bytes, media_type: str, extension: str | None,
+        stop: Callable[[], bool] | None = None,
+    ) -> ParsedDoc:  # fmt: skip
+        """Sniff by content, route the lane, read every page the text layer can give."""
+        ...
+
+    async def render(self, data: bytes, page: int, stop: Callable[[], bool] | None = None) -> bytes:
+        """Page ``page`` (from 1) as one JPEG flattened onto white, at the configured density."""
+        ...
+
+
+class OcrReader(Protocol):
+    """The Gateway ``ocr`` route: one page image to its text (LLD 7.3 lane B)."""
+
+    async def read(
+        self, tenant_id: UUID, jpeg: bytes, *, payer: str, correlation_id: str = ""
+    ) -> OcrOutcome:
+        """One request; the answer, including no answer, is an outcome (hold, retry, refusal)."""
+        ...
+
+
+class ProfileCatalogue(Protocol):
+    """The embedding profile records (ID-27): R&G's catalogue, read by profile id."""
+
+    def get(self, profile_id: str) -> EmbeddingProfile | None:
+        """The record, or None when the catalogue has no such profile."""
+        ...

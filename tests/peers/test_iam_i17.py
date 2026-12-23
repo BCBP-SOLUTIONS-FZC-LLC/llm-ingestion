@@ -17,7 +17,7 @@ from fastapicommon.context.models import CurrentUser
 from ingestion.engine import EraseDecision, erase_should_proceed
 from ingestion.infrastructure.iam_client import CALLER, PATH, IamClient
 from tests.integration.test_engine_erase import registry
-from tests.support_engine import engine_ctx
+from tests.support_engine import engine_ctx, purge_intent
 from tests.support_stack import Env
 
 pytestmark = pytest.mark.integration
@@ -105,6 +105,7 @@ async def test_a_purging_tenant_that_iam_does_not_know_proceeds_on_the_real_404(
     try:
         t = uuid4()
         await registry(env, t, "purging")
+        await purge_intent(env, t)
         assert await erase_should_proceed(ctx, t, "tenant", t) == EraseDecision("proceed")
     finally:
         await iam.aclose()

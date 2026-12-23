@@ -3,6 +3,7 @@
 | Path | What it is |
 |---|---|
 | `pgbouncer/userlist.txt` | the PgBouncer user list of the local compose stack (`make stack-up`) |
+| `floci/init-floci.sh` | the buckets, topics and queues made in floci, an AWS emulator (`make floci-up`; dev only, never Proven) |
 
 Not here yet, and why:
 

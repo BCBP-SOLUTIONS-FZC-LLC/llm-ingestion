@@ -3,7 +3,7 @@
 The Ingestion Service of the LLM subsystem: **the only component that turns a tenant's uploaded tender documents into indexed, searchable chunks**, and the only one that erases them. It consumes Tender's handover events, reads the encrypted file from object storage, decrypts it with a key the platform key service unwraps, parses it, chunks it, embeds the chunks through the Model Gateway, and indexes them in Postgres and Qdrant, where Retrieval & Generation (R&G) finds them. It also hides, restores and erases what it holds when Tender or IAM says so. There is no upload route.
 
 **Repository:** `github.com/BCBP-SOLUTIONS-FZC-LLC/llm-ingestion`
-**Stack:** Python 3.15 · FastAPI · `pgcommon` · `eventcommon` · `platform-fastapicommon` (all logs, metrics and traces; DEP-8) · Postgres 19 behind PgBouncer · Qdrant · OpenBao (the key service)
+**Stack:** Python 3.14 · FastAPI · `pgcommon` · `eventcommon` · `platform-fastapicommon` (all logs, metrics and traces; DEP-8) · Postgres 19 behind PgBouncer · Qdrant · OpenBao (the key service)
 **Design:** the LLD, [`docs/lld/llm-ingestion-lld.md`](docs/lld/llm-ingestion-lld.md); where the LLD and the LLM HLD disagree, the HLD is authoritative. Build status and the evidence for each tick: [`docs/build-tracker.md`](docs/build-tracker.md).
 
 > **Status: pre-release (`v0.x`), never deployed.** The API process boots and answers `/ready` against the real local stack, and the intake, store, erase and engine paths run on real Postgres, Qdrant, R&G, IAM's image and OpenBao. The queue consumers and the outbox relay are not built (they need Platform's queue), parse and OCR are not built, and S3, the queue, the topic, the cluster and the release pipeline are Platform's and not provided yet. Read the tracker before assuming a stage exists. See [`VERSIONING.md`](VERSIONING.md).
@@ -65,7 +65,7 @@ One image, one process role, layered as in R&G: `domain` ← `application` ← `
 | Postgres `llm_corpus`, schema `ingestion` | the rows above, behind PgBouncer in transaction mode; migrations run as a pre-deploy Job |
 | Qdrant | the vectors; we create and configure the physical collections R&G names |
 | S3 | the encrypted source object (read-only); parse intermediates and the erasure ledger (Platform provisions; not built here) |
-| OpenBao (transit) | the key service: one decrypt-only unwrap per document |
+| OpenBao (transit) | the key service: one decrypt-only unwrap per document, through Platform's `platform-encryption` library (public PyPI, no private credential) |
 | Queue `tender-llm-ingestion-q` on `tender.events`; topic `llm.document.events` | in and out (the consumer loop and relay are not built) |
 
 ### Database roles
@@ -74,7 +74,7 @@ One image, one process role, layered as in R&G: `domain` ← `application` ← `
 
 ### Shared library dependencies
 
-`platform-fastapicommon>=0.9.0,<0.10`, `pgcommon[fastapi,structlog]>=0.5.0,<0.6`, `eventcommon>=0.7.0,<0.8`, from public PyPI; see the compatibility matrix in [`VERSIONING.md`](VERSIONING.md).
+`platform-fastapicommon>=0.10.0,<0.11`, `platform-encryption>=0.2.1,<0.3`, `pgcommon[fastapi,structlog]>=0.5.0,<0.6`, `eventcommon>=0.7.0,<0.8`, from public PyPI; see the compatibility matrix in [`VERSIONING.md`](VERSIONING.md).
 
 ---
 
@@ -99,7 +99,7 @@ Nine consumed (eight Tender, one IAM) and six published; the JSON Schemas are in
 
 ### Prerequisites
 
-Python 3.15, Docker, `make`. `uv` is installed into `.venv` by `make setup` if it is missing. The integration tier (and so `make ci-full`) also needs: R&G's checkout (`RG_DIR`) with its service running on :28080 (`make rg-up`); R&G's Model Gateway on :1975 with real local models (`make gateway-up-ollama` in R&G; override with `GATEWAY_BASE_URL`); IAM's real org-membership service on :28181 from our own compose (`make iam-up`, profile `iam`; `IAM_PEER_URL`; its images are private on GHCR, so `docker login ghcr.io` once); a checkout of IAM's repository for one contract test (`IAM_REPO_DIR`, default `~/Xpert-PMS/IAM/iam-org-membership`); and Tender's unzipped `ingestion-test-object` (`TENDER_TEST_OBJECT_DIR`, default `.cache/ingestion-test-object`). `make rg-checkout` exports R&G's pinned commit into `.cache/` (`RG_DIR` default), and `make test-prereqs` lists anything still missing, with the command that fixes it, before `make test-ci` starts anything.
+Python 3.14, Docker, `make`. `uv` is installed into `.venv` by `make setup` if it is missing. The integration tier (and so `make ci-full`) also needs: R&G's checkout (`RG_DIR`) with its service running on :28080 (`make rg-up`); R&G's Model Gateway on :1975 with real local models (`make gateway-up-ollama` in R&G; override with `GATEWAY_BASE_URL`); IAM's real org-membership service on :28181 from our own compose (`make iam-up`, profile `iam`; `IAM_PEER_URL`; its images are private on GHCR, so `docker login ghcr.io` once); a checkout of IAM's repository for one contract test (`IAM_REPO_DIR`, default `~/Xpert-PMS/IAM/iam-org-membership`); and Tender's unzipped `ingestion-test-object` (`TENDER_TEST_OBJECT_DIR`, default `.cache/ingestion-test-object`). `make rg-checkout` exports R&G's pinned commit into `.cache/` (`RG_DIR` default), and `make test-prereqs` lists anything still missing, with the command that fixes it, before `make test-ci` starts anything.
 
 ### Setup
 
@@ -143,7 +143,7 @@ Two tiers (see [`CONTRIBUTING.md`](CONTRIBUTING.md)): the unit, api, events and 
 
 ### Coverage
 
-`make cover-check` runs both tiers in one coverage run and enforces **95 percent** (98.36 percent measured on 16 December 2026, on a machine with every prerequisite above). **GitHub enforces 93 percent, on a smaller set** (`make cover-stack`, 93.91 percent measured on 17 December 2026): its job runs the unit, integration and e2e tests on the compose stack and R&G's pinned service, and leaves out the peer tests that need IAM's image, Tender's test key or the Gateway's embedding model (five files in `tests/peers`, and `tests/realmodel`). Those add the last four points: the separate job `Validate / Peers` runs everything at the 95 percent gate once its prerequisites are supplied, and `make cover-check` does on a developer machine. `make ci-full` includes the 95 percent gate over everything.
+`make cover-check` runs both tiers in one coverage run and enforces **95 percent** (98.36 percent measured on 16 December 2026, on a machine with every prerequisite above). **GitHub enforces 95 percent too, on a smaller set** (`make cover-stack`, 97.87 percent measured on 23 December 2026): its job runs the unit, integration and e2e tests on the compose stack and R&G's pinned service, and leaves out the peer tests that need IAM's image, Tender's test key or the Gateway's embedding model (five files in `tests/peers`, and `tests/realmodel`). Those add the last few points: the separate job `Validate / Peers` runs everything at the 95 percent gate once its prerequisites are supplied, and `make cover-check` does on a developer machine. `make ci-full` includes the 95 percent gate over everything.
 
 ---
 
@@ -157,9 +157,10 @@ Each setting's variable is its key in upper snake case (`src/ingestion/infrastru
 | `DATABASE_URL` | the application DSN, through PgBouncer |
 | `MIGRATION_DATABASE_URL` | the migration Job's DSN: direct to Postgres, read by `pgcommon.migration_dsn_from_env_strict` |
 | `PG_BOUNCER_MODE` | must be exactly `true`; start-up refuses anything else and runs the tenant-binding probe |
-| `QDRANT_URL`, `KEY_SERVICE_BASE_URL`, `RG_BASE_URL`, `GATEWAY_BASE_URL`, `DOMAIN_PROFILE_BASE_URL`, `S3_BUCKET`, `LEDGER_BUCKET`, `VALKEY_URL`, `TENDER_QUEUE_URL`, `IAM_PURGE_QUEUE_URL`, `TEMPORAL_NAMESPACE` | addresses; required outside local |
-| `WORKER_ROLE` | `ingest` or `erase`, set only on an Ingestion Workers pod: a worker is not asked for `TENDER_QUEUE_URL`, `IAM_PURGE_QUEUE_URL` or `MIGRATION_DATABASE_URL`, and an erase pod not for `KEY_SERVICE_BASE_URL`; unset is the API process |
+| `QDRANT_URL`, `OPENBAO_ADDR`, `RG_BASE_URL`, `GATEWAY_BASE_URL`, `DOMAIN_PROFILE_BASE_URL`, `S3_BUCKET`, `LEDGER_BUCKET`, `VALKEY_URL`, `TENDER_QUEUE_URL`, `IAM_PURGE_QUEUE_URL`, `TEMPORAL_NAMESPACE` | addresses; required outside local |
+| `WORKER_ROLE` | `ingest` or `erase`, set only on an Ingestion Workers pod: a worker is not asked for `TENDER_QUEUE_URL`, `IAM_PURGE_QUEUE_URL` or `MIGRATION_DATABASE_URL`, and an erase pod not for `OPENBAO_ADDR`; unset is the API process |
 | `IAM_BASE_URL` | IAM's address for the I-17 check before a tenant erase (engine `erase_should_proceed`); optional, and unset means a tenant erase refuses |
+| `SOURCE_BUCKET`, `S3_ENDPOINT_URL`, `AWS_REGION`, `TEMPORAL_ADDRESS`, `TEMPORAL_TLS_CERT_PATH`, `TEMPORAL_TLS_KEY_PATH`, `ACTIVITY_DATABASE_URL`, `DOCUMENT_EVENTS_TOPIC_ARN`, `GLUE_REGISTRY_NAME`, `TENANT_PURGE_SOAK_DAYS`, `HOLD_LIVENESS_BOUND_S`, `CANCEL_ACK_TIMEOUT_S`, `SWEEP_J2_INTERVAL_S`, `LEDGER_LOCK_MODE`, `LEDGER_RETENTION_DAYS`, `S3_TIMEOUT_S` | optional (LLD 16). An emulator's address (`S3_ENDPOINT_URL`, `AWS_ENDPOINT_URL*`) is refused unless `APP_ENV` is local, dev or test. The queue consumers start for a queue URL that is set and need `TEMPORAL_ADDRESS`, `ACTIVITY_DATABASE_URL` and `QDRANT_URL`; the relay starts for `DOCUMENT_EVENTS_TOPIC_ARN` and not under `DR_MODE` |
 | `EMBED_BATCH_SIZE` | no default: no batch limit is stated (OQ-129); required to embed |
 | `PG_*` | `pgcommon`'s own tuning (`PG_STATEMENT_TIMEOUT`, `PG_LOCK_TIMEOUT`, ...), validated by the library |
 

@@ -74,6 +74,31 @@ services:
       - "${ING_QDRANT_GRPC_PORT:-26336}:6334"
 
   # ================================================================================================
+  # --- opt-in: `make floci-up` (compose profile `aws`): floci, an AWS emulator (S3, SNS, SQS) -------
+  # DEV ONLY and not the real thing: rows built on it are Built, never Proven (docs/build-tracker.md
+  # sections 4 and 4b). Same pinned image as the IAM stack below, with our own resources in
+  # deploy/floci/init-floci.sh. Healthy means the init script finished (its last queue exists).
+  # ================================================================================================
+  floci:
+    profiles: ["aws"]
+    image: floci/floci:2.1.0-compat@sha256:bb98b11f837bdacdda21ce6635a0773509e50aa471c35be9332a9efef502127c
+    ports:
+      - "${ING_FLOCI_PORT:-24566}:4566"
+    environment:
+      FLOCI_DEFAULT_REGION: eu-west-1
+      FLOCI_DEFAULT_ACCOUNT_ID: "000000000000"
+      FLOCI_HOSTNAME: floci
+      FLOCI_INIT_HOOKS_TIMEOUT_SECONDS: "300"
+    volumes:
+      - ./deploy/floci/init-floci.sh:/etc/floci/init/ready.d/init-floci.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "aws --region eu-west-1 sqs get-queue-url --queue-name llm-document-events-probe-q >/dev/null"]
+      interval: 5s
+      timeout: 10s
+      retries: 40
+      start_period: 10s
+
+  # ================================================================================================
   # --- opt-in: `make iam-up` (compose profile `iam`): IAM's REAL org-membership service ------------
   # The Ingestion Service calls IAM's I-17 (`plan-context`) before a tenant purge (LLD ID-38). These
   # are the images IAM publishes, pinned by digest as in llm-retrieval-generation's `peers` profile

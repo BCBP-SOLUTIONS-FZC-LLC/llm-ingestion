@@ -65,6 +65,7 @@ async def embed_texts(
     residency_mode: str | None = None,
     correlation_id: str = "",
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    progress: Callable[[int, int], None] | None = None,
 ) -> EmbedResult:
     """Embed ``texts`` in batches of ``batch_size``; raise ``EmbedBlocked`` on a hold or stop.
 
@@ -124,5 +125,7 @@ async def embed_texts(
                 raise _quarantine("invalid_vector")
             vectors[i] = single.vectors[0]
         out_vectors.extend(vectors)
+        if progress is not None:  # after each batch; it may raise to stop the stage
+            progress(start, len(batch))
     assert model is not None  # texts is not empty, so one batch ran
     return EmbedResult(tuple(out_vectors), model)
