@@ -1,0 +1,5 @@
+Platform's golden fixtures for Encryption Protocol v1 (written by the Go library platform-encryption, tag v0.3.0).
+Copied byte for byte from tests/golden/ of github.com/BCBP-SOLUTIONS-FZC-LLC/platform-encryption-py at tag v0.2.1
+(commit 08f2aeb905c2a91718bec9fbb5bc3a678560bec6): v1/objects.json, v1/truncation.json, v1/empty.json, PINNED.
+v1.sha256 holds the lines of the library's own v1.sha256 for those three files; platform_encryption.testing.load_golden
+checks them. Read-only inputs: never edit them here, re-copy them when the library moves to a newer Go release.

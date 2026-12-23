@@ -38,6 +38,7 @@ TENDER_TEST_OBJECT_DIR ?= .cache/ingestion-test-object
 export IAM_REPO_DIR ?= $(HOME)/Xpert-PMS/IAM/iam-org-membership
 # IAM's real image in R&G's compose stack (the owner runs it); the I-17 client test calls it.
 ING_IAM_PORT  ?= 28181
+ING_FLOCI_PORT ?= 24566
 IAM_PEER_URL  ?= http://127.0.0.1:$(ING_IAM_PORT)
 # The release.yml CVE gate, locally (`make trivy`): used when no local trivy is installed.
 TRIVY_IMAGE   ?= ghcr.io/aquasecurity/trivy:latest
@@ -56,7 +57,7 @@ setup:
 	  test -x $(PY) || python3 -m venv $(VENV); \
 	  echo "uv not found: installing into $(VENV)"; \
 	  $(PY) -m pip install -q 'uv==0.13.6'; }
-	# uv may have replaced the venv with one on the interpreter requires-python asks for (3.15), and that
+	# uv may have replaced the venv with one on the interpreter requires-python asks for (3.14), and that
 	# venv has no uv in it (sync deletes the venv's own uv): run sync from a copy, then put the pinned uv back
 	tmp=$$(mktemp) && cp "$(UV)" "$$tmp" && chmod +x "$$tmp" && "$$tmp" sync --locked && \
 	  { test -x $(VENV)/bin/uv || "$$tmp" pip install -q --python $(PY) 'uv==0.13.6'; }; rc=$$?; rm -f "$$tmp"; exit $$rc
@@ -84,7 +85,7 @@ help:
 	@echo "  make typecheck       - mypy --strict on src"
 	@echo "  make test            - unit, api, events and architecture tests (no Docker)"
 	@echo "  make test-unit       - the same paths, named explicitly"
-	@echo "  make arch            - the architecture tests only (DEP-1 to DEP-9)"
+	@echo "  make arch            - the architecture tests only (DEP-1 to DEP-11)"
 	@echo "  make test-ci         - unit + integration in one coverage run (needs the real stack, RG_DIR, TENDER_TEST_OBJECT_DIR)"
 	@echo "  make test-ci-stack   - unit + integration that need only the stack and R&G's service (what GitHub runs)"
 	@echo "  make test-ci-unit    - the unit tier with coverage (no Docker; quick, about 67 percent)"
@@ -104,6 +105,9 @@ help:
 	@echo "  make stack-down      - stop it and remove its containers and data"
 	@echo "  make iam-up          - start IAM's real org-membership service (compose profile iam) on port $(ING_IAM_PORT)"
 	@echo "  make iam-down        - stop only IAM's services"
+	@echo "  make openbao-dev-token - write a decrypt-only token for the compose OpenBao to .local/openbao-token (APP_ENV=local only)"
+	@echo "  make floci-up        - start floci (AWS emulator, profile aws) with our buckets, queues, topics on port $(ING_FLOCI_PORT); dev only"
+	@echo "  make floci-down      - stop only floci"
 	@echo "  make rg-up           - start R&G's real service from RG_DIR on our stack (port 28080)"
 	@echo "  make rg-down         - stop only the process rg-up started"
 	@echo "  make docker-build    - build the service image ($(APP_NAME):dev)"
@@ -215,18 +219,22 @@ rg-checkout:  ## export R&G's commit RG_SHA from RG_SOURCE into RG_DIR and insta
 # Unit and integration tests in one coverage run, as R&G's test-ci is: the number the 95 percent
 # gate counts. Needs the real stack and what `make test-prereqs` lists (see CONTRIBUTING.md).
 .PHONY: test-ci
-test-ci: test-prereqs stack-up  ## see `make test-prereqs` for what it needs
+test-ci: test-prereqs stack-up floci-up  ## see `make test-prereqs` for what it needs
 	RG_DIR=$(RG_DIR) TENDER_TEST_OBJECT_DIR=$(TENDER_TEST_OBJECT_DIR) IAM_PEER_URL=$(IAM_PEER_URL) $(PY) -m pytest -m "integration or not integration" --cov --cov-report=xml:coverage.xml --cov-report=term
 
 # What GitHub runs: unit and integration in one coverage run, without the three folders that need
 # a peer GitHub does not have (peers: IAM's image and Tender's test object; realmodel: the
-# Gateway's models). The e2e tests run: they need only the stack. Needs only the stack and R&G's service on :28080 (`make stack-up rg-up`).
+# Gateway's models). The e2e tests run: they need only the stack. floci (S3, SNS, SQS, Glue, for Built
+# only) and a Temporal dev server (downloaded on first use into TEMPORAL_DOWNLOAD_DIR) also run: with
+# REQUIRE_FLOCI=1 a missing floci fails a test instead of skipping it. Needs the stack, floci and
+# R&G's service on :28080 (`make stack-up rg-up`); the tenant-purge tests also need IAM's real service
+# and skip without it (`Validate / Peers` has it).
 # `make test-ci` runs all of it and is the number the 95 percent gate counts.
 .PHONY: test-ci-stack
-test-ci-stack: stack-up  ## unit + integration that need only the stack and R&G's service (what GitHub runs)
+test-ci-stack: stack-up floci-up  ## unit + integration that need only the stack, floci and R&G's service (what GitHub runs)
 	@[ -x "$(RG_DIR)/.venv/bin/python" ] || { echo "missing: R&G's checkout with its venv at RG_DIR=$(RG_DIR)  ->  make rg-checkout"; exit 1; }
 	@curl -fsS -m 3 http://127.0.0.1:28080/ready >/dev/null 2>&1 || { echo "missing: R&G's service on :28080  ->  make rg-up"; exit 1; }
-	RG_DIR=$(RG_DIR) $(PY) -m pytest -m "integration or not integration" --ignore=tests/peers/test_iam_i17.py --ignore=tests/peers/test_iam_swagger.py --ignore=tests/peers/test_key_service.py --ignore=tests/peers/test_client_faults.py --ignore=tests/peers/test_search_through_rg.py --ignore=tests/realmodel --cov --cov-report=xml:coverage.xml --cov-report=term
+	RG_DIR=$(RG_DIR) $(PY) -m pytest -m "integration or not integration" --ignore=tests/peers/test_iam_i17.py --ignore=tests/peers/test_iam_swagger.py --ignore=tests/peers/test_client_faults.py --ignore=tests/peers/test_search_through_rg.py --ignore=tests/peers/test_source_read_tender_object.py --ignore=tests/peers/test_tender_object_format.py --ignore=tests/realmodel --cov --cov-report=xml:coverage.xml --cov-report=term
 
 # Needs RG_DIR: a checkout of R&G whose corpus migrations run first (LLD 4.7).
 # Also needs TENDER_TEST_OBJECT_DIR: Tender's unzipped ingestion-test-object folder (key-backup.txt).
@@ -308,6 +316,21 @@ iam-up:  ## start IAM's real org-membership service (profile iam) on ING_IAM_POR
 iam-down:  ## stop and remove only the IAM services of profile iam
 	$(COMPOSE) --profile iam rm -sfv iam-org-membership iam-catalog-admin iam-floci iam-valkey iam-postgres
 
+# floci (an AWS emulator: S3, SNS, SQS; profile `aws`) on ING_FLOCI_PORT. Dev only, never Proven.
+# A decrypt-only token on transit/decrypt/tender-document-* for the compose OpenBao (dev mode). The
+# library takes a token file only when APP_ENV=local (set OPENBAO_TOKEN_FILE to this file).
+.PHONY: openbao-dev-token
+openbao-dev-token:  ## write a decrypt-only token for the compose OpenBao to .local/openbao-token (local only)
+	$(PY) scripts/openbao_dev_token.py .local/openbao-token
+
+.PHONY: floci-up
+floci-up:  ## start floci with our buckets, queues and topics (deploy/floci/init-floci.sh)
+	$(COMPOSE) --profile aws up -d --wait floci
+
+.PHONY: floci-down
+floci-down:  ## stop and remove only floci
+	$(COMPOSE) --profile aws rm -sfv floci
+
 # R&G's real service from RG_DIR on our stack, port 28080 (see scripts/rg_service.sh).
 .PHONY: rg-up
 rg-up:
@@ -339,7 +362,7 @@ trivy: docker-build
 .PHONY: pin-base-images
 pin-base-images:
 	@set -e; \
-	 for img in python:3.15.2-slim-trixie ghcr.io/astral-sh/uv:0.13.12; do \
+	 for img in python:3.14.11-slim-trixie ghcr.io/astral-sh/uv:0.13.12; do \
 	   d=$$(docker buildx imagetools inspect $$img --format '{{.Manifest.Digest}}'); \
 	   sed -i.bak -E "s|$$img(@sha256:[0-9a-f]+)?|$$img@$$d|" Dockerfile && rm -f Dockerfile.bak; \
 	   echo "$$img $$d"; \

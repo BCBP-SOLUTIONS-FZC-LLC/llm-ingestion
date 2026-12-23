@@ -16,7 +16,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 
 
@@ -39,6 +41,10 @@ class LimitExceeded(Exception):
     def __init__(self, cause: str, detail: str = "") -> None:
         super().__init__(f"{cause}: {detail}" if detail else cause)
         self.cause = cause
+
+
+class ChildStopped(Exception):  # noqa: N818  (the caller maps it to ``Interrupted``)
+    """The caller's ``stop`` became true while the child ran; the child was killed."""
 
 
 def check_pages(pages: int, limits: Limits) -> None:
@@ -82,13 +88,16 @@ def _apply(limits: Limits) -> None:
     os.setsid()
 
 
-def run_child(argv: list[str], stdin: bytes, limits: Limits) -> bytes:
+def run_child(
+    argv: list[str], stdin: bytes, limits: Limits, stop: Callable[[], bool] | None = None
+) -> bytes:
     """Run ``argv`` with the caps, an empty environment and a private working directory.
 
     Output is read with a bound: past ``max_output_bytes`` the child's whole process group is
     killed, so the parent never holds more than the cap plus one read. Wall-clock time is
     ``max_child_seconds`` plus one second over the CPU cap. A non-zero exit that is not a cap is a
-    plain ``RuntimeError``.
+    plain ``RuntimeError``. ``stop`` is polled while the child runs (from this thread: it must be
+    cheap and thread-safe); when it turns true the child is killed and ``ChildStopped`` is raised.
     """
     out = bytearray()
     err = bytearray()
@@ -123,12 +132,23 @@ def run_child(argv: list[str], stdin: bytes, limits: Limits) -> bytes:
         threads = [threading.Thread(target=f, daemon=True) for f in (feed, drain_out, drain_err)]
         for t in threads:
             t.start()
+        deadline = time.monotonic() + limits.max_child_seconds + 1
         try:
-            proc.wait(timeout=limits.max_child_seconds + 1)
-        except subprocess.TimeoutExpired as exc:
-            _kill(proc)
-            proc.wait()
-            raise LimitExceeded("child_time", f"over {limits.max_child_seconds} s") from exc
+            while True:
+                try:
+                    proc.wait(timeout=0.2)
+                    break
+                except subprocess.TimeoutExpired:
+                    if stop is not None and stop():
+                        _kill(proc)
+                        proc.wait()
+                        raise ChildStopped from None
+                    if time.monotonic() >= deadline:
+                        _kill(proc)
+                        proc.wait()
+                        raise LimitExceeded(
+                            "child_time", f"over {limits.max_child_seconds} s"
+                        ) from None
         finally:
             for t in threads:
                 t.join(timeout=5)

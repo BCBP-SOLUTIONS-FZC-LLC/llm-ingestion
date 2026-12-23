@@ -7,7 +7,7 @@ Regenerate with ``make engine-snapshot`` after bumping the version.
 
 from __future__ import annotations
 
-from ingestion.engine.context import EngineContext
+from ingestion.engine.context import EngineContext, Limits, StageConfig
 from ingestion.engine.control import (
     admit_version,
     prepare_reindex,
@@ -19,6 +19,8 @@ from ingestion.engine.control import (
     version_state,
 )
 from ingestion.engine.erase import (
+    delete_caches,
+    delete_objects,
     delete_points,
     delete_rows,
     erase_should_proceed,
@@ -29,30 +31,54 @@ from ingestion.engine.erase import (
     verify,
 )
 from ingestion.engine.errors import Cancelled, Gone, Hold, Interrupted, Quarantine
+from ingestion.engine.ingest import chunk, embed_store, parse
 from ingestion.engine.models import (
     Admitted,
+    Chunked,
     CollectionPlacement,
     Deleted,
     EraseDecision,
     Fenced,
     HoldRecorded,
     HoldReleased,
+    J1Result,
+    J2Result,
+    J3Result,
+    J4Result,
+    J5Result,
+    J6Report,
+    J8Result,
     OpenWork,
+    Parsed,
     PlacementRead,
     Published,
     Quarantined,
     ReindexPlan,
+    Stored,
     Superseded,
+    TenantErased,
     Verified,
     VersionState,
 )
+from ingestion.engine.sweeps import (
+    list_tenants,
+    sweep_j1,
+    sweep_j2,
+    sweep_j3,
+    sweep_j4,
+    sweep_j5,
+    sweep_j6,
+    sweep_j8,
+)
+from ingestion.engine.tenant import erase_tenant
 
-ENGINE_API_VERSION = "0.3.0"
+ENGINE_API_VERSION = "0.4.0"
 
 __all__ = [
     "ENGINE_API_VERSION",
     "Admitted",
     "Cancelled",
+    "Chunked",
     "CollectionPlacement",
     "Deleted",
     "EngineContext",
@@ -63,22 +89,41 @@ __all__ = [
     "HoldRecorded",
     "HoldReleased",
     "Interrupted",
+    "J1Result",
+    "J2Result",
+    "J3Result",
+    "J4Result",
+    "J5Result",
+    "J6Report",
+    "J8Result",
+    "Limits",
     "OpenWork",
+    "Parsed",
     "PlacementRead",
     "Published",
     "Quarantine",
     "Quarantined",
     "ReindexPlan",
+    "StageConfig",
+    "Stored",
     "Superseded",
+    "TenantErased",
     "Verified",
     "VersionState",
     "admit_version",
+    "chunk",
+    "delete_caches",
+    "delete_objects",
     "delete_points",
     "delete_rows",
+    "embed_store",
     "erase_should_proceed",
+    "erase_tenant",
     "fence_and_hide",
     "ledger_and_publish",
     "list_open_work",
+    "list_tenants",
+    "parse",
     "read_placement",
     "prepare_reindex",
     "quarantine_version",
@@ -86,6 +131,13 @@ __all__ = [
     "release_hold",
     "resolve_collection",
     "supersede_after_cancel",
+    "sweep_j1",
+    "sweep_j2",
+    "sweep_j3",
+    "sweep_j4",
+    "sweep_j5",
+    "sweep_j6",
+    "sweep_j8",
     "verify",
     "version_state",
 ]

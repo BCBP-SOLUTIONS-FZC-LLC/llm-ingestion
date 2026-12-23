@@ -5,8 +5,10 @@ the routes use, and a ``/ready`` that probes every dependency whose address is s
 refuses to run when ``PG_BOUNCER_MODE`` is not ``true``, when a required setting is missing
 outside a local environment, or when the tenant-binding probe fails.
 
-This is the API process only. The queue consumers and the outbox relay of LLD 17.2 need the queue
-(Platform) and are not built; neither is a queue probe.
+The same process runs the queue consumers and the outbox relay of LLD 17.2 as tasks of the
+lifespan (``infrastructure.runtime``), for every queue and topic whose address is set, and
+``/ready`` probes each queue and Temporal. They are tested on floci, which stands in for
+Platform's queue and topic (Built only).
 """
 
 from __future__ import annotations
@@ -25,6 +27,8 @@ from ingestion.infrastructure.config import ConfigError, Settings, assert_isolat
 from ingestion.infrastructure.pools import create_pool
 from ingestion.infrastructure.postgres.status import PgReindex, PgStatus
 from ingestion.infrastructure.postgres.tx import PgTxRunner
+from ingestion.infrastructure.relay import start_relay
+from ingestion.infrastructure.runtime import start_consumers
 from ingestion.presentation.main import create_app
 from ingestion.presentation.readiness import Readiness
 
@@ -60,7 +64,12 @@ def _lifespan(
             pool = await create_pool(settings.database_url, "api", settings)
             stack.push_async_callback(pool.drain_and_close)
             runner.inner = PgTxRunner(pool)
-            readiness.probes = probes.for_settings(settings, pool)
+            running = await start_consumers(settings, pool)
+            stack.push_async_callback(running.aclose)
+            relay = await start_relay(settings, pool)
+            if relay is not None:
+                stack.push_async_callback(relay.aclose)
+            readiness.probes = probes.for_settings(settings, pool) | running.probes
             yield
 
     return lifespan  # type: ignore[return-value]

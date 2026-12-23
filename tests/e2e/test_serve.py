@@ -38,7 +38,7 @@ async def served(s: Settings) -> AsyncIterator[httpx.AsyncClient]:
 
 
 async def test_ready_when_the_database_qdrant_and_the_key_service_answer(env: Env) -> None:
-    async for c in served(settings(env, qdrant_url=QDRANT, key_service_base_url=OPENBAO)):
+    async for c in served(settings(env, qdrant_url=QDRANT, openbao_addr=OPENBAO)):
         assert (await c.get("/live")).status_code == 200
         r = await c.get("/ready")
         assert r.status_code == 200, r.text

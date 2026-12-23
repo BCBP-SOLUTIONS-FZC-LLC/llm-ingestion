@@ -40,7 +40,7 @@ async def test_up_creates_the_tables_and_leaves_r_and_g_alone(db: Db) -> None:
     finally:
         await c.close()
     assert rg == 9, "R&G's ledger must be untouched"
-    assert ours == 13
+    assert ours == 14
     assert outbox_public == "outbox_events", "R&G keeps its own outbox"
 
 
@@ -136,3 +136,51 @@ async def test_the_last_two_migrations_round_trip_on_their_own() -> None:
             await c.close()
     finally:
         await drop_db(d)
+
+
+async def test_0014_lets_the_worker_mark_only_its_own_purging_tenant_purged(db: Db) -> None:
+    """The erase worker cannot UPDATE ``tenant_registry`` (no row security on it); the function is
+    the one move it has: ``purging`` to ``purged``, for the tenant bound in the transaction."""
+    import uuid
+
+    import asyncpg
+
+    from tests.support_rows import as_tenant
+
+    a, b, c_ = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    owner = await db.connect()
+    try:
+        await owner.execute(
+            "INSERT INTO ingestion.tenant_registry (tenant_id, status) VALUES "
+            "($1, 'purging'), ($2, 'purging'), ($3, 'active')", a, b, c_,
+        )  # fmt: skip
+    finally:
+        await owner.close()
+    w = await db.connect("ing_activity_login")
+    try:
+        async with as_tenant(w, a):
+            assert await w.fetchval("SELECT ingestion.mark_tenant_purged($1)", b) is False
+        async with as_tenant(w, c_):
+            assert await w.fetchval("SELECT ingestion.mark_tenant_purged($1)", c_) is False
+        async with as_tenant(w, None):
+            assert await w.fetchval("SELECT ingestion.mark_tenant_purged($1)", a) is False
+        async with as_tenant(w, a):
+            assert await w.fetchval("SELECT ingestion.mark_tenant_purged($1)", a) is True
+            assert await w.fetchval("SELECT ingestion.mark_tenant_purged($1)", a) is False
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            await w.execute("UPDATE ingestion.tenant_registry SET status = 'purged'")
+    finally:
+        await w.close()
+    owner = await db.connect()
+    try:
+        got = {
+            r["tenant_id"]: r["status"]
+            for r in await owner.fetch(
+                "SELECT tenant_id, status::text AS status FROM ingestion.tenant_registry "
+                "WHERE tenant_id = ANY($1)",
+                [a, b, c_],
+            )  # fmt: skip
+        }
+    finally:
+        await owner.close()
+    assert got == {a: "purged", b: "purging", c_: "active"}

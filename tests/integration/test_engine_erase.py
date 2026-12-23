@@ -14,7 +14,7 @@ import pytest
 from ingestion.engine import EraseDecision, erase_should_proceed, list_open_work
 from ingestion.engine.erase import iam_decision
 from ingestion.infrastructure.iam_client import IamClient
-from tests.support_engine import engine_ctx, local_doc, version
+from tests.support_engine import engine_ctx, local_doc, purge_intent, version
 from tests.support_rows import as_tenant
 from tests.support_stack import Env
 
@@ -65,6 +65,7 @@ async def test_a_tenant_erase_is_abandoned_unless_the_registry_says_purging(env:
 async def test_a_tenant_erase_never_proceeds_when_iam_cannot_be_asked(env: Env) -> None:
     t = uuid.uuid4()
     await registry(env, t, "purging")
+    await purge_intent(env, t)
     dead = IamClient("http://127.0.0.1:1", 1.0)  # a closed port: nothing answers
     for iam, code in ((dead, "iam_unreachable"), (None, "iam_not_configured")):
         ctx, rg = engine_ctx(env, iam)

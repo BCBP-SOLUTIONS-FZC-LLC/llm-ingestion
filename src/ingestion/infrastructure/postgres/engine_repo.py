@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
-from uuid import UUID, uuid4
+from datetime import datetime
+from uuid import UUID
 
+from ingestion.application.engine_queries import StageInputs
 from ingestion.application.ports import Tx
+from ingestion.domain.ledger import ledger_id
+from ingestion.infrastructure.postgres import sweep_queries as sq
 from ingestion.infrastructure.postgres.erase import known as tender_known
+from ingestion.infrastructure.postgres.ledger import entry as ledger_entry
+from ingestion.infrastructure.postgres.starts import ingest_attempt
 
 
 async def start_reindex(tx: Tx, version_id: UUID, request_id: UUID) -> int | None:
@@ -81,7 +87,22 @@ async def save_placement(
         "VALUES ($1, $2, $3::ingestion.erasure_scope, $4, $5, $6::jsonb) "
         "ON CONFLICT (scope, target_id) DO UPDATE SET collection_ids = EXCLUDED.collection_ids, "
         "placement = EXCLUDED.placement WHERE ingestion.erasure_ledger.status <> 'completed'",
-        uuid4(), tenant_id, scope, target_id, collection_ids, placement_json,
+        ledger_id(scope, target_id), tenant_id, scope, target_id, collection_ids, placement_json,
+    )  # fmt: skip
+
+
+async def restore_intent(
+    tx: Tx, tenant_id: UUID, scope: str, target_id: UUID, started_at: datetime
+) -> None:
+    """Recreate a lost ledger row from its S3 entry, keeping the entry's own ``started_at``.
+
+    The tenant gate counts the soak from this row; an existing row is left as it is.
+    """
+    await tx.execute(
+        "INSERT INTO ingestion.erasure_ledger (ledger_id, tenant_id, scope, target_id, started_at) "
+        "VALUES ($1, $2, $3::ingestion.erasure_scope, $4, $5) ON CONFLICT (scope, target_id) "
+        "DO NOTHING",
+        ledger_id(scope, target_id), tenant_id, scope, target_id, started_at,
     )  # fmt: skip
 
 
@@ -93,6 +114,41 @@ async def saved_placement(tx: Tx, scope: str, target_id: UUID) -> str | None:
         scope, target_id,
     )  # fmt: skip
     return None if v is None or v == "{}" else str(v)
+
+
+async def stage_inputs(tx: Tx, version_id: UUID) -> StageInputs | None:
+    """The version's source columns, role and placement (``ing_activity`` may read them all)."""
+    r = await tx.fetchrow(
+        "SELECT state::text, object_key, object_version_id, wrapped_data_key, size_bytes, sha256, "
+        "media_type, extension, document_id, version_number, tender_id, document_role, "
+        "role_version, knowledge_level::text, collection_id, index_generation, embedding_profile "
+        "FROM ingestion.document_version WHERE document_version_id = $1",
+        version_id,
+    )  # fmt: skip
+    if r is None:
+        return None
+    return StageInputs(
+        str(r["state"]), r["object_key"], str(r["object_version_id"]), r["wrapped_data_key"],
+        int(r["size_bytes"]), str(r["sha256"]), str(r["media_type"]), r["extension"],
+        UUID(str(r["document_id"])), int(r["version_number"]),
+        None if r["tender_id"] is None else UUID(str(r["tender_id"])), r["document_role"],
+        int(r["role_version"]), r["knowledge_level"],
+        None if r["collection_id"] is None else UUID(str(r["collection_id"])),
+        r["index_generation"], r["embedding_profile"],
+    )  # fmt: skip
+
+
+async def record_parse(
+    tx: Tx, version_id: UUID, pages_parsed: int, ocr_pages: int, pages_needs_review: int,
+    majority_language: str | None,
+) -> None:  # fmt: skip
+    """Counts and majority language of the parse, kept on the row (never a metric label)."""
+    await tx.execute(
+        "UPDATE ingestion.document_version SET pages_parsed = $2, ocr_pages = $3, "
+        "pages_needs_review = $4, majority_language = $5 "
+        "WHERE document_version_id = $1 AND state = 'parsing'",
+        version_id, pages_parsed, ocr_pages, pages_needs_review, majority_language,
+    )  # fmt: skip
 
 
 async def merge_counts(tx: Tx, scope: str, target_id: UUID, counts_json: str) -> None:
@@ -113,7 +169,7 @@ async def close_ledger(tx: Tx, tenant_id: UUID, scope: str, target_id: UUID) -> 
         "completed_at) VALUES ($1, $2, $3::ingestion.erasure_scope, $4, 'completed', now()) "
         "ON CONFLICT (scope, target_id) DO UPDATE SET status = 'completed', completed_at = now() "
         "WHERE ingestion.erasure_ledger.status <> 'completed' RETURNING counts::text",
-        uuid4(), tenant_id, scope, target_id,
+        ledger_id(scope, target_id), tenant_id, scope, target_id,
     )  # fmt: skip
     if row is not None:
         return True, str(row[0])
@@ -122,6 +178,8 @@ async def close_ledger(tx: Tx, tenant_id: UUID, scope: str, target_id: UUID) -> 
 
 async def erase_rows_left(tx: Tx, scope: str, target_id: UUID) -> int:
     """Chunk rows of the version, or chunk and version rows of the tender."""
+    if scope == "tenant":
+        return await sq.tenant_rows_left(tx)
     if scope == "document_version":
         return int(
             await tx.fetchval(
@@ -156,8 +214,29 @@ class PgEngineQueries:
     open_erases = staticmethod(open_erases)
     save_placement = staticmethod(save_placement)
     saved_placement = staticmethod(saved_placement)
+    restore_intent = staticmethod(restore_intent)
+    stage_inputs = staticmethod(stage_inputs)
+    record_parse = staticmethod(record_parse)
     merge_counts = staticmethod(merge_counts)
     close_ledger = staticmethod(close_ledger)
     erase_rows_left = staticmethod(erase_rows_left)
     tender_collections = staticmethod(tender_known)
     null_source_keys = staticmethod(null_source_keys)
+    ledger_entry = staticmethod(ledger_entry)
+
+
+class PgSweepQueries:
+    """The ``SweepQueries`` port over ``sweep_queries``."""
+
+    tenants = staticmethod(sq.tenants)
+    ingest_attempt = staticmethod(ingest_attempt)
+    stuck_versions = staticmethod(sq.stuck_versions)
+    received_older_than = staticmethod(sq.received_older_than)
+    close_stale_reindex = staticmethod(sq.close_stale_reindex)
+    unfinished_indexed = staticmethod(sq.unfinished_indexed)
+    version_data = staticmethod(sq.version_data)
+    tenant_collections = staticmethod(sq.tenant_collections)
+    tender_version_ids = staticmethod(sq.tender_version_ids)
+    delete_tenant_rows = staticmethod(sq.delete_tenant_rows)
+    tenant_rows_left = staticmethod(sq.tenant_rows_left)
+    mark_tenant_purged = staticmethod(sq.mark_tenant_purged)

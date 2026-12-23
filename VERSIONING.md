@@ -23,16 +23,18 @@ This service has no package for another service to import (apart from the engine
 | The internal routes: `POST /internal/reindex/{document_version_id}` (I-1) and `GET /api/v1/internal/documents/{id}`, `/documents`, `/collections/{id}/status`, `/quarantine` (I-2 to I-5). I-6 to I-8 (promotion) are out of launch and not built | `GET /docs`, `/openapi.json`: documentation surfaces, not contracts |
 | The 6 published event types and their payload fields, and the 9 consumed event types and the fields read (`schemas/events/`, `api/asyncapi.yaml`, `docs/contracts-register.md`). Additive fields are always allowed | The order of keys in a payload; log wording |
 | The error codes (`VERSION_NOT_QUARANTINED`, `REINDEX_IN_PROGRESS`, `DOCUMENT_DELETED`, and the platform problem types) and their HTTP statuses; the quarantine reasons (LLD 22.2) and hold reasons (LLD 22.3), because Tender reads the reason | Internal exception class names |
-| Required settings **names and meaning** (`ingestion.infrastructure.config.REQUIRED_OUTSIDE_LOCAL`) | Defaults of settings that are a design default (timeouts, attempts) |
+| Required settings **names and meaning** (`ingestion.infrastructure.config.REQUIRED_OUTSIDE_LOCAL`; `OPENBAO_ADDR` replaced `KEY_SERVICE_BASE_URL` on 22 December 2026, before any release) | Defaults of settings that are a design default (timeouts, attempts) |
 | The database schema as R&G sees it: the read view `ingestion.v_chunk_read_v1` (18 columns, LLD 4.3.2) and the roles' grants | Tables R&G does not read |
 | The Qdrant point id function and payload keys that R&G's search filters on | Index tuning |
 | Prometheus metric **names** (`llm_ingestion_*`) and the closed label list (LLD 15.3): dashboards and alerts key off them | Metric help strings |
-| `ENGINE_API_VERSION` (`src/ingestion/engine/__init__.py`, currently `0.3.0`) and the functions and models in `engine/api_snapshot.json` | Anything not exported from `ingestion.engine` |
+| `ENGINE_API_VERSION` (`src/ingestion/engine/__init__.py`, currently `0.4.0`, not yet tagged) and the functions and models in `engine/api_snapshot.json` | Anything not exported from `ingestion.engine` |
 | `GET /health`, `/live`, `/ready`, `/metrics`: existence and meaning (served by the platform app) | |
 
 ### Engine version
 
 `ENGINE_API_VERSION` has its own rule. `tests/unit/test_engine_contract.py` compares the engine's public functions and models with `engine/api_snapshot.json` and fails when they differ without a bump. A breaking change moves the version and needs a matching bump in `llm-ingestion-workers`, which has the same owner (LLD 9.2).
+
+**What does not move it:** the engine's shape (functions, models, errors in the snapshot) is the engine's version; the Python range and the library pins are not part of it. Widening `requires-python` from `>=3.15` to `>=3.14` (22 December 2026) breaks no importer: a workers build on 3.15 still installs. It does force follow-ups in the workers repository, because the engine now needs `platform-fastapicommon>=0.10.0,<0.11` and the workers pin `<0.10`, and the workers' Dockerfile keeps the same base image as this one (Ingestion Workers LLD 3.5). Engine 0.4.0 is not tagged, so both changes are part of the unreleased 0.4.0 and no new engine version was made (the snapshot test passes unchanged).
 
 ## Supported releases
 
@@ -109,7 +111,7 @@ Neither should ever produce a `latest` tag.
 
 | llm-ingestion | Python (`pyproject.toml`) | Shared platform libraries (`uv.lock`) | PostgreSQL | Qdrant |
 |---|---|---|---|---|
-| Unreleased (`main`) | `>=3.15` (ruff and mypy target 3.15; the image runs 3.15.2) | `platform-fastapicommon` 0.9.0, `pgcommon` 0.5.0, `eventcommon` 0.7.0 (constraints `>=0.9,<0.10`, `>=0.5,<0.6`, `>=0.7,<0.8`) | 19 (the compose stack runs `postgres:19-alpine`; whether RDS offers it is not verified, LLD 3.3) | server `v1.20.3` in compose; client `qdrant-client` 1.20.1 locked |
+| Unreleased (`main`) | `>=3.14` (ruff and mypy target 3.14; the image runs 3.14.11) | `platform-fastapicommon` 0.10.0, `platform-encryption` 0.2.1, `pgcommon` 0.5.0, `eventcommon` 0.7.0 (constraints `>=0.10.0,<0.11`, `>=0.2.1,<0.3`, `>=0.5,<0.6`, `>=0.7,<0.8`) | 19 (the compose stack runs `postgres:19-alpine`; whether RDS offers it is not verified, LLD 3.3) | server `v1.20.3` in compose; client `qdrant-client` 1.20.1 locked |
 
 Other pinned tooling: `uv` 0.13.12 in the image and 0.13.6 in CI. The vendored `corpusscope` and `langconfig` come from `llm-retrieval-generation` (`src/VENDORED.md`). None of the platform libraries is re-exported: a consumer of this service never needs them.
 

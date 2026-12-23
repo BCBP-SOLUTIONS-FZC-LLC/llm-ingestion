@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 from qdrant_client import AsyncQdrantClient, models
@@ -81,6 +82,11 @@ def _version_term(document_version_id: UUID) -> models.FieldCondition:
     return models.FieldCondition(
         key="document_version_id", match=models.MatchValue(value=str(document_version_id))
     )
+
+
+def _missing(exc: UnexpectedResponse) -> bool:
+    """A ``404`` on a collection: it does not exist, so it holds no point to count or delete."""
+    return exc.status_code == 404
 
 
 class QdrantIndex:
@@ -157,17 +163,22 @@ class QdrantIndex:
 
     async def count_version(self, ref: CollectionRef, document_version_id: UUID) -> int:
         """Exact count of a version's points at this generation (LLD 7.7 step 7)."""
-        token, c = scope_of(ref)
-        base = scroll_filter(token, c.id, now=datetime.now(UTC))
-        res = await self._c.count(
-            c.physical_collection,
-            count_filter=models.Filter(
-                must=[*(base.must or []), _version_term(document_version_id)]
-            ),
-            exact=True,
-            shard_key_selector=c.shard_key,
-        )
-        return res.count
+        try:
+            token, c = scope_of(ref)
+            base = scroll_filter(token, c.id, now=datetime.now(UTC))
+            res = await self._c.count(
+                c.physical_collection,
+                count_filter=models.Filter(
+                    must=[*(base.must or []), _version_term(document_version_id)]
+                ),
+                exact=True,
+                shard_key_selector=c.shard_key,
+            )
+            return res.count
+        except UnexpectedResponse as exc:
+            if _missing(exc):
+                return 0
+            raise
 
     async def retrieve_ids(self, ref: CollectionRef, point_ids: Sequence[str]) -> set[str]:
         """The ids among ``point_ids`` that exist (LLD 7.7 step 7)."""
@@ -196,16 +207,23 @@ class QdrantIndex:
 
     async def delete_version(self, ref: CollectionRef, document_version_id: UUID) -> None:
         """Delete every point of one version at this generation, under the four mandatory terms."""
-        token, c = scope_of(ref)
-        base = delete_filter(token, c.id, now=datetime.now(UTC))
-        await self._c.delete(
-            c.physical_collection,
-            points_selector=models.FilterSelector(
-                filter=models.Filter(must=[*(base.must or []), _version_term(document_version_id)])
-            ),
-            wait=True,
-            shard_key_selector=c.shard_key,
-        )
+        try:
+            token, c = scope_of(ref)
+            base = delete_filter(token, c.id, now=datetime.now(UTC))
+            await self._c.delete(
+                c.physical_collection,
+                points_selector=models.FilterSelector(
+                    filter=models.Filter(
+                        must=[*(base.must or []), _version_term(document_version_id)]
+                    )
+                ),
+                wait=True,
+                shard_key_selector=c.shard_key,
+            )
+        except UnexpectedResponse as exc:
+            if _missing(exc):
+                return
+            raise
 
     async def set_role(self, ref: CollectionRef, document_version_id: UUID, role: str) -> None:
         """Set ``document_role`` on a version's points, in place with no re-embed (LLD 10.2)."""
@@ -221,29 +239,63 @@ class QdrantIndex:
 
     async def count_generation(self, ref: CollectionRef) -> int:
         """Exact count of every point of the collection at this generation (erase verify)."""
-        token, c = scope_of(ref)
-        base = scroll_filter(token, c.id, now=datetime.now(UTC))
-        res = await self._c.count(
-            c.physical_collection,
-            count_filter=base,
-            exact=True,
-            shard_key_selector=c.shard_key,
-        )
-        return res.count
+        try:
+            token, c = scope_of(ref)
+            base = scroll_filter(token, c.id, now=datetime.now(UTC))
+            res = await self._c.count(
+                c.physical_collection,
+                count_filter=base,
+                exact=True,
+                shard_key_selector=c.shard_key,
+            )
+            return res.count
+        except UnexpectedResponse as exc:
+            if _missing(exc):
+                return 0
+            raise
+
+    async def generation_point_ids(self, ref: CollectionRef) -> set[str]:
+        """Every point id of the collection at this generation, under the scoped filter (J6).
+
+        ``scroll_filter`` is corpusscope's (the mandatory terms, no ``is_current``): the read cannot
+        widen past the tenant, tender, collection and generation, and hidden points are listed.
+        """
+        try:
+            token, c = scope_of(ref)
+            base = scroll_filter(token, c.id, now=datetime.now(UTC))
+            ids: set[str] = set()
+            offset: Any = None
+            while True:
+                points, offset = await self._c.scroll(
+                    c.physical_collection, scroll_filter=base, limit=1000, offset=offset,
+                    with_payload=False, with_vectors=False, shard_key_selector=c.shard_key,
+                )  # fmt: skip
+                ids.update(str(p.id) for p in points)
+                if offset is None:
+                    return ids
+        except UnexpectedResponse as exc:
+            if _missing(exc):
+                return set()
+            raise
 
     async def delete_generation(self, ref: CollectionRef) -> None:
         """Delete every point of one collection at one generation, under the four mandatory terms.
 
         Never tender-wide or tenant-wide: the erase loops per collection and generation (ISO-4).
         """
-        token, c = scope_of(ref)
-        base = delete_filter(token, c.id, now=datetime.now(UTC))
-        await self._c.delete(
-            c.physical_collection,
-            points_selector=models.FilterSelector(filter=base),
-            wait=True,
-            shard_key_selector=c.shard_key,
-        )
+        try:
+            token, c = scope_of(ref)
+            base = delete_filter(token, c.id, now=datetime.now(UTC))
+            await self._c.delete(
+                c.physical_collection,
+                points_selector=models.FilterSelector(filter=base),
+                wait=True,
+                shard_key_selector=c.shard_key,
+            )
+        except UnexpectedResponse as exc:
+            if _missing(exc):
+                return
+            raise
 
     async def set_current(
         self, ref: CollectionRef, document_version_id: UUID, is_current: bool

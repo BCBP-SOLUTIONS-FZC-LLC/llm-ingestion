@@ -1,0 +1,99 @@
+{
+  "data_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "description": "Exact sealed parts under a fixed data key. Sealed bytes are given in full when short (sealed_hex) and by SHA-256 plus tag otherwise: a part of 8 MiB would make this file megabytes.",
+  "nonce": "4 zero bytes then uint64be(part number), parts numbered from 1; no associated data",
+  "part_size": 8388608,
+  "plaintext_rule": "byte[i] = (i * 131 + 7) mod 256, for i = 0 .. n-1",
+  "protocol": "platform-encryption v1",
+  "tag_size": 16,
+  "vectors": [
+    {
+      "name": "size_0",
+      "object_sha256": "34d1109210ab966e613094e6cad1184ea9d0465040a883f8fede10b814b473b0",
+      "part_count": 1,
+      "parts": [
+        {
+          "number": 1,
+          "sealed_hex": "367ef8288831557408e102950a16e26a",
+          "sealed_len": 16,
+          "sealed_sha256": "34d1109210ab966e613094e6cad1184ea9d0465040a883f8fede10b814b473b0",
+          "tag_hex": "367ef8288831557408e102950a16e26a"
+        }
+      ],
+      "plaintext_hex": "",
+      "plaintext_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "plaintext_size": 0
+    },
+    {
+      "name": "size_1",
+      "object_sha256": "fb151d4b2d3410243e1705234eddda504aea70721849b771a7f7f0453a4cb358",
+      "part_count": 1,
+      "parts": [
+        {
+          "number": 1,
+          "sealed_hex": "1208444525599fc163cdeceb69b5ea6a29",
+          "sealed_len": 17,
+          "sealed_sha256": "fb151d4b2d3410243e1705234eddda504aea70721849b771a7f7f0453a4cb358",
+          "tag_hex": "08444525599fc163cdeceb69b5ea6a29"
+        }
+      ],
+      "plaintext_hex": "07",
+      "plaintext_sha256": "ca358758f6d27e6cf45272937977a748fd88391db679ceda7dc7bf1f005ee879",
+      "plaintext_size": 1
+    },
+    {
+      "name": "size_16",
+      "object_sha256": "d376888466a8aa7cb166ca23637b1952cc937f3b81aa38e904d1ad44654afa98",
+      "part_count": 1,
+      "parts": [
+        {
+          "number": 1,
+          "sealed_hex": "125cb26c57622982118c7491c7080b431b3567a9602053222300e5d69980cf74",
+          "sealed_len": 32,
+          "sealed_sha256": "d376888466a8aa7cb166ca23637b1952cc937f3b81aa38e904d1ad44654afa98",
+          "tag_hex": "1b3567a9602053222300e5d69980cf74"
+        }
+      ],
+      "plaintext_hex": "078a0d901396199c1fa225a82bae31b4",
+      "plaintext_sha256": "bf1bb93d74f56e14ad36b4e45c1a7c75a32d93df95150c3e280a45bc7623420c",
+      "plaintext_size": 16
+    },
+    {
+      "name": "size_8388608",
+      "object_sha256": "03919cce6fe91bccaefbfbe8a16df8f2bee1c291bb67a172f708ea394dac11a9",
+      "part_count": 1,
+      "parts": [
+        {
+          "number": 1,
+          "sealed_len": 8388624,
+          "sealed_sha256": "03919cce6fe91bccaefbfbe8a16df8f2bee1c291bb67a172f708ea394dac11a9",
+          "tag_hex": "d72860637052142dd48d1be3be6fc212"
+        }
+      ],
+      "plaintext_sha256": "7144b2543c07eb5ad3e8088598e3bf70351f913b4fefd095037261ced0c3b582",
+      "plaintext_size": 8388608
+    },
+    {
+      "name": "size_8388609",
+      "object_sha256": "1d0f1cc3eac70831468de5e659bac5b965a3f06e12ec7d1c4cc653eaab375f31",
+      "part_count": 2,
+      "parts": [
+        {
+          "number": 1,
+          "sealed_len": 8388624,
+          "sealed_sha256": "03919cce6fe91bccaefbfbe8a16df8f2bee1c291bb67a172f708ea394dac11a9",
+          "tag_hex": "d72860637052142dd48d1be3be6fc212"
+        },
+        {
+          "number": 2,
+          "sealed_hex": "cebb2b81bd4da18db7299411436ffb4286",
+          "sealed_len": 17,
+          "sealed_sha256": "166a60fa97d5fbf8d38f2ffa96cac3e527a1d9e58d32f86fe57a0a39cb486e18",
+          "tag_hex": "bb2b81bd4da18db7299411436ffb4286"
+        }
+      ],
+      "plaintext_sha256": "ead2e7fe50160b38a75d5143ba421172b7f98e70a2eca1a1366ed8d46f4413d8",
+      "plaintext_size": 8388609
+    }
+  ]
+}

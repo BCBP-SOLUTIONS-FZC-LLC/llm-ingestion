@@ -11,7 +11,7 @@ admin='postgresql://ing_admin:devpassword@postgres:5432/llm_corpus'
 app='postgresql://ing_app_login:devpassword@pgbouncer:5432/llm_corpus'
 env_args=(
   -e APP_ENV=dev -e PG_BOUNCER_MODE=true -e DATABASE_URL="$app"
-  -e QDRANT_URL=http://qdrant:6333 -e KEY_SERVICE_BASE_URL=http://openbao:8200
+  -e QDRANT_URL=http://qdrant:6333 -e OPENBAO_ADDR=http://openbao:8200
 )
 status() {  # status <path>: the HTTP status the running container answers, or none
   docker exec boot-check python -c "

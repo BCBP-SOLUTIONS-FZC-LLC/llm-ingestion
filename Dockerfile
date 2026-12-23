@@ -4,17 +4,9 @@
 # digest check") fails when the two disagree: a bump to one must update the other.
 FROM ghcr.io/astral-sh/uv:0.13.12@sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb AS uv
 
-FROM python:3.15.2-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS builder
+FROM python:3.14.11-slim-trixie@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS builder
 
 COPY --from=uv /uv /usr/local/bin/uv
-
-# A C toolchain for the build stage only: asyncpg 0.31 (pinned below 0.32 by pgcommon 0.5.0, the latest) has no
-# wheel for Python 3.15, so it is compiled here. The runtime stage has no compiler. Drop this when
-# pgcommon allows asyncpg 0.32, which ships 3.15 wheels.
-# hadolint ignore=DL3008
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends gcc libc6-dev && \
-    rm -rf /var/lib/apt/lists/*
 
 # Bytecode is compiled once here; the runtime image has no compiler and a read-only code tree.
 ENV UV_COMPILE_BYTECODE=1 \
@@ -33,12 +25,12 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --locked --no-dev
 
-FROM python:3.15.2-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
+FROM python:3.14.11-slim-trixie@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
 
 ARG BUILD_VERSION=dev
 
 # Nothing installs at runtime: drop pip, whose vendored libraries a CVE scan can flag.
-RUN python -m pip uninstall -y pip && rm -rf /usr/local/lib/python3.15/site-packages/pip*
+RUN python -m pip uninstall -y pip && rm -rf /usr/local/lib/python3.14/site-packages/pip*
 
 # The pinned trixie base ships libzstd1 1.5.7+dfsg-1 (CVE-2026-124851, fixed in +deb13u1) and
 # OpenSSL 3.5.9-1~deb13u1 (CVE-2026-107494 and CVE-2026-124709, QUIC denial of service, fixed in
@@ -70,6 +62,8 @@ COPY --from=builder --chown=10001:10001 /app/.venv /app/.venv
 COPY --from=builder --chown=10001:10001 /app/src /app/src
 # Runtime data the code reads: the DDL for the pre-deploy migration Job (LLD 17.1).
 COPY --chown=10001:10001 migrations ./migrations
+# and the event schemas the outbox relay validates every payload against (LLD 11.6).
+COPY --chown=10001:10001 schemas ./schemas
 
 USER 10001:10001
 
@@ -85,8 +79,8 @@ HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=3 \
 # platform library's default request timeout (30 s), so a request is never cut by the server stop.
 # The same image runs two entrypoints; the deployment chooses by command:
 #   API (default)   uvicorn --factory ingestion.presentation.serve:build_app
-#                   the API process only: no queue consumers and no outbox relay (they need the
-#                   queue, which is Platform's), and no queue probe in /ready
+#                   the API, the queue consumers and the outbox relay for every queue and topic
+#                   whose address is set (LLD 17.2); /ready probes the queues and Temporal too
 #   migrations      python -m ingestion.infrastructure.migrate   (pre-deploy Job, never on boot;
 #                   needs MIGRATION_DATABASE_URL, a direct Postgres DSN; run it with `--entrypoint python`)
 ENTRYPOINT ["uvicorn", "--factory", "ingestion.presentation.serve:build_app", "--host", "0.0.0.0", "--port", "8080", "--timeout-keep-alive", "65", "--timeout-graceful-shutdown", "35"]

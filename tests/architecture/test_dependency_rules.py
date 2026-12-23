@@ -1,4 +1,4 @@
-"""Import-graph rules: layering and LLD 3.2 DEP-1 to DEP-4, DEP-6, DEP-8 and DEP-9 (CI-1)."""
+"""Import-graph rules: layering and LLD 3.2 DEP-1 to DEP-4, DEP-6 and DEP-8 to DEP-11 (CI-1)."""
 
 from __future__ import annotations
 
@@ -30,6 +30,13 @@ EVENT_TABLE_SQL = re.compile(
     re.IGNORECASE,
 )
 ENGINE = "ingestion.engine"
+# DEP-10: the workflow starter is the one module that imports temporalio (the engine never does,
+# WD-4); it starts the workers' workflows by name and imports none of their code.
+TEMPORAL_HOME = "ingestion.infrastructure.temporal"
+# DEP-11: no cipher code of ours. Platform's `platform_encryption` does the key unwrap and the
+# verifying decrypt (LLD 7.3, 14.3) and is imported by one module; no cipher package is imported.
+ENCRYPTION_HOME = "ingestion.infrastructure.decrypt"
+CIPHER_LIBS = ("cryptography", "Crypto", "Cryptodome", "nacl")
 # DEP-8: logs, metrics and traces go through fastapicommon only (the TL's rule, 16 December 2026).
 OBSERVABILITY_LIBS = ("logging", "structlog", "prometheus_client", "opentelemetry")
 
@@ -103,7 +110,7 @@ def prints(source: str) -> bool:
 
 
 def violations(sources: Sources) -> list[str]:
-    """All layering, DEP-1 to DEP-4, DEP-6, DEP-8 and DEP-9 violations across ``sources``."""
+    """All layering, DEP-1 to DEP-4, DEP-6 and DEP-8 to DEP-11 violations across ``sources``."""
     found: list[str] = []
     for module, source in sources.items():
         layer = layer_of(module)
@@ -126,8 +133,16 @@ def violations(sources: Sources) -> list[str]:
                 found.append(f"DEP-8: {module} imports {target}")
             if under(target, "temporalio") and under(module, ENGINE):
                 found.append(f"WD-4: {module} imports {target}")
+            elif under(target, "temporalio") and not under(module, TEMPORAL_HOME):
+                found.append(f"DEP-10: {module} imports {target}")
+            if under(target, "llm_ingestion_workers"):
+                found.append(f"DEP-10: {module} imports the workers' code {target}")
             if under(target, ENGINE) and not under(module, ENGINE):
                 found.append(f"DEP-6: {module} imports {target}")
+            if under(target, "platform_encryption") and not under(module, ENCRYPTION_HOME):
+                found.append(f"DEP-11: {module} imports {target}")
+            if under(target, CIPHER_LIBS):
+                found.append(f"DEP-11: {module} imports the cipher package {target}")
     return found
 
 
@@ -180,6 +195,35 @@ def test_checker_catches_sql_on_the_tables_eventcommon_owns() -> None:
 def test_checker_catches_temporal_in_the_engine() -> None:
     bad = {"ingestion.engine.x": "import temporalio\n"}
     assert any(v.startswith("WD-4") for v in violations(bad))
+
+
+def test_checker_confines_temporalio_to_the_starter_and_refuses_the_workers_code() -> None:
+    for module in (
+        "ingestion.application.x",
+        "ingestion.presentation.x",
+        "ingestion.infrastructure.x",
+    ):
+        assert any(v.startswith("DEP-10") for v in violations({module: "import temporalio\n"})), (
+            module
+        )
+    assert any(
+        v.startswith("DEP-10")
+        for v in violations({TEMPORAL_HOME: "import llm_ingestion_workers\n"})
+    )
+    assert not violations({TEMPORAL_HOME: "from temporalio.client import Client\n"})
+
+
+def test_checker_confines_platform_encryption_to_one_module_and_refuses_cipher_packages() -> None:
+    for module in ("ingestion.application.x", "ingestion.infrastructure.x", "ingestion.engine.x"):
+        bad = violations({module: "from platform_encryption import envelope\n"})
+        assert any(v.startswith("DEP-11") for v in bad), module
+    for lib in ("cryptography.hazmat.primitives.ciphers.aead", "Crypto.Cipher", "nacl.secret"):
+        for module in (ENCRYPTION_HOME, "ingestion.domain.x"):
+            assert any(v.startswith("DEP-11") for v in violations({module: f"import {lib}\n"})), (
+                module,
+                lib,
+            )
+    assert not violations({ENCRYPTION_HOME: "from platform_encryption import envelope\n"})
 
 
 def test_checker_catches_the_engine_imported_from_the_service() -> None:

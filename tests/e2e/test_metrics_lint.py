@@ -111,7 +111,7 @@ async def test_the_api_scrape_passes_the_platform_linter_and_carries_the_central
         "DATABASE_URL": dsn,
         "PG_BOUNCER_MODE": "true",
         "QDRANT_URL": QDRANT,
-        "KEY_SERVICE_BASE_URL": OPENBAO_URL,
+        "OPENBAO_ADDR": OPENBAO_URL,
     }
     with tempfile.TemporaryFile() as log:
         proc = subprocess.Popen(  # noqa: S603

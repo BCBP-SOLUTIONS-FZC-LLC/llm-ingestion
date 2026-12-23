@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import ssl
 from collections.abc import Awaitable, Callable
 
 import httpx
@@ -38,16 +39,23 @@ def database(pool: Pool) -> Probe:
     return probe
 
 
-def _get(base_url: str, path: str, timeout_s: float, *, plain: bool) -> Probe:
+def _get(
+    base_url: str, path: str, timeout_s: float, *, plain: bool, ca_file: str | None = None
+) -> Probe:
     """A GET that must answer 200.
 
     The key service gets a plain client (DEP-2): the platform factory copies identity and trace
-    headers onto every request.
+    headers onto every request. It trusts ``ca_file`` when given: OpenBao's certificate is signed
+    by the platform's own CA, which the default bundle does not hold.
     """
 
     async def probe() -> None:
         async with (
-            httpx.AsyncClient(base_url=base_url, timeout=timeout_s)
+            httpx.AsyncClient(
+                base_url=base_url,
+                timeout=timeout_s,
+                verify=ssl.create_default_context(cafile=ca_file) if ca_file else True,
+            )
             if plain
             else create_platform_http_client(
                 base_url=base_url, timeout=timeout_s, forward_identity=False
@@ -65,8 +73,9 @@ def for_settings(settings: Settings, pool: Pool) -> dict[str, Probe]:
     probes: dict[str, Probe] = {"database": database(pool)}
     if settings.qdrant_url:
         probes["qdrant"] = _get(settings.qdrant_url, QDRANT_READY, 2.0, plain=False)
-    if settings.key_service_base_url:
+    if settings.openbao_addr:
         probes["key_service"] = _get(
-            settings.key_service_base_url, KEY_SERVICE_HEALTH, 2.0, plain=True
-        )
+            settings.openbao_addr, KEY_SERVICE_HEALTH, 2.0, plain=True,
+            ca_file=settings.openbao_ca_file,
+        )  # fmt: skip
     return probes

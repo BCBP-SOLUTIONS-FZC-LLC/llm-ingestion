@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from ingestion.application.ports import Tx
+from ingestion.application.ports import LedgerEntry, Tx
+from ingestion.domain.ledger import ledger_id
 
 
 async def write_intent(tx: Tx, tenant_id: UUID, scope: str, target_id: UUID) -> tuple[bool, str]:
@@ -13,7 +14,7 @@ async def write_intent(tx: Tx, tenant_id: UUID, scope: str, target_id: UUID) -> 
         "INSERT INTO ingestion.erasure_ledger (ledger_id, tenant_id, scope, target_id) "
         "VALUES ($1, $2, $3::ingestion.erasure_scope, $4) "
         "ON CONFLICT (scope, target_id) DO NOTHING",
-        uuid4(), tenant_id, scope, target_id,
+        ledger_id(scope, target_id), tenant_id, scope, target_id,
     )  # fmt: skip
     status = await tx.fetchval(
         "SELECT status::text FROM ingestion.erasure_ledger "
@@ -21,6 +22,21 @@ async def write_intent(tx: Tx, tenant_id: UUID, scope: str, target_id: UUID) -> 
         scope, target_id,
     )  # fmt: skip
     return tag == "INSERT 0 1", str(status)
+
+
+async def entry(tx: Tx, scope: str, target_id: UUID) -> LedgerEntry | None:
+    """The row of ``(scope, target_id)`` for the bound tenant, or None."""
+    row = await tx.fetchrow(
+        "SELECT ledger_id, status::text, started_at, placement::text, counts::text "
+        "FROM ingestion.erasure_ledger "
+        "WHERE scope = $1::ingestion.erasure_scope AND target_id = $2",
+        scope, target_id,
+    )  # fmt: skip
+    return (
+        None
+        if row is None
+        else LedgerEntry(UUID(str(row[0])), str(row[1]), row[2], str(row[3]), str(row[4]))
+    )
 
 
 async def mark_tenant_purging(tx: Tx, tenant_id: UUID) -> None:
@@ -50,6 +66,7 @@ async def complete(tx: Tx, scope: str, target_id: UUID, counts: str) -> bool:
 class PgLedger:
     """The ``Ledger`` port over this module."""
 
+    entry = staticmethod(entry)
     write_intent = staticmethod(write_intent)
     mark_tenant_purging = staticmethod(mark_tenant_purging)
     complete = staticmethod(complete)
