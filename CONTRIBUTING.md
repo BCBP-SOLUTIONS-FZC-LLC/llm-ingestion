@@ -4,7 +4,7 @@ This is an internal LLM-subsystem microservice for the XpertPMS platform. This g
 
 ## Prerequisites
 
-- Python 3.14+ (matches `requires-python`; ruff and mypy target 3.14; `.python-version` is `3.14`; CI and the image run 3.14.11). Every locked dependency has a wheel for 3.14, so no C toolchain is needed. R&G still requires 3.15: `make rg-checkout` builds R&G's own venv on 3.15 (uv ignores our `.python-version` for a project that requires 3.15; checked with `uv sync --locked --dry-run` on R&G's `pyproject.toml` and `uv.lock`), and the workflows set `UV_PYTHON=3.15.2` for that one step because `setup-uv` exports 3.14.11 for every later step (without it `uv sync` refuses R&G's project).
+- Python 3.14+ (matches `requires-python`; ruff and mypy target 3.14; `.python-version` is `3.14`; the image runs 3.14.11 and CI the latest 3.14 patch). Every locked dependency has a wheel for 3.14, so no C toolchain is needed. R&G still requires 3.15: `make rg-checkout` builds R&G's own venv on 3.15 (uv ignores our `.python-version` for a project that requires 3.15; checked with `uv sync --locked --dry-run` on R&G's `pyproject.toml` and `uv.lock`), and the workflows set `UV_PYTHON=3.15.2` for that one step because `setup-uv` exports 3.14.11 for every later step (without it `uv sync` refuses R&G's project).
 - Docker (the compose stack and the integration tests need it)
 - `make`. [`uv`](https://docs.astral.sh/uv/) is installed into `.venv` by `make setup` (pinned `0.13.6`, as CI uses) if it is not on your `PATH`
 - The platform libraries `platform-fastapicommon`, `pgcommon` and `eventcommon`. `uv.lock` resolves them from `https://pypi.org/simple`, so no private index or token is needed.

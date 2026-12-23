@@ -54,7 +54,7 @@ jobs:
         with:
           # The uv and Python the other workflows use (validate-quality.yml).
           version: '0.13.6'
-          python-version: '3.14.11'
+          python-version: '3.14'
 
       - name: Set up Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
