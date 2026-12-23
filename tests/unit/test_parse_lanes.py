@@ -16,6 +16,7 @@ import pytest
 from ingestion.application.ports import ParseRefusal
 from ingestion.infrastructure.sandbox import LimitExceeded, Limits
 from ingestion.infrastructure.sandbox_parser import SandboxParser
+from tests.support_inprocess_child import run_child_in_process
 
 DOCS = Path(__file__).parents[2] / "docs" / "test-documents"
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -26,8 +27,14 @@ LIMITS = Limits(
 )  # fmt: skip
 
 
-@pytest.fixture
-def parser() -> SandboxParser:
+@pytest.fixture(params=["sandbox", "in_process"])
+def parser(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> SandboxParser:
+    """Every lane test runs through the real sandbox child and again in this process: the child is a
+    separate process that coverage cannot see, so the in-process variant is what measures the readers."""
+    if request.param == "in_process":
+        monkeypatch.setattr(
+            "ingestion.infrastructure.sandbox_parser.run_child", run_child_in_process
+        )
     return SandboxParser(LIMITS, ocr_dpi=100, ocr_max_pixels=1_000_000)
 
 
