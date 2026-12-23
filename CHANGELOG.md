@@ -6,6 +6,10 @@ This service has never been deployed to any environment and no version has been 
 
 ## [Unreleased]
 
+### Fixed
+
+- **J3 keeps the event type of a dead letter that has no `document_version_id`.** `TenderPurged`, `TenderRestricted` and `TenantMembershipsPurged` lost their type when the version id could not be read, so an erase event was left as unroutable instead of paged (LLD 13.4). `tests/unit/test_dead_letter_read.py`.
+
 ### Added
 
 - **Engine 0.4.0 (still untagged, folded in): `parse`, `chunk`, `embed_store`, the OCR lane, and the tenant erase gate (22 December 2026; owner's decisions, no tick moved).**

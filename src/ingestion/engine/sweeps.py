@@ -184,25 +184,30 @@ async def sweep_j3(ctx: EngineContext, *, max_messages: int = 100) -> J3Result:
 
 
 def _read_dead_letter(body: str) -> tuple[str, UUID | None, UUID | None]:
-    """The event type, the envelope's tenant and the handover's version id; best effort."""
+    """The event type, the envelope's tenant and the handover's version id; best effort.
+
+    The type is read first and kept whatever else the body holds: an erase event
+    (``TenderPurged``, ``TenantMembershipsPurged``) has no ``document_version_id``, and without
+    its type J3 would count it as unroutable instead of paging (LLD 13.4). The version is read
+    only when the data names one, and is None when it is missing or not an id.
+    """
     try:
         env: Any = json.loads(body)
+        kind = str(env.get("type", ""))
         data: Any = env.get("data") or {}
         tenant = UUID(str(env.get("tenant_id")))
-        version = UUID(str(data.get("document_version_id"))) if isinstance(data, dict) else None
-        if (
-            isinstance(data, dict)
-            and "tenant_id" in data
-            and UUID(str(data["tenant_id"])) != tenant
-        ):
-            return (
-                str(env.get("type", "")),
-                None,
-                None,
-            )  # a confused message is left, never acted on
-        return str(env.get("type", "")), tenant, version
     except ValueError, AttributeError, TypeError:
         return "", None, None
+    version: UUID | None = None
+    if isinstance(data, dict):
+        try:
+            if "tenant_id" in data and UUID(str(data["tenant_id"])) != tenant:
+                return kind, None, None  # a confused message is left, never acted on
+            if data.get("document_version_id") is not None:
+                version = UUID(str(data["document_version_id"]))
+        except ValueError, TypeError:
+            version = None
+    return kind, tenant, version
 
 
 async def _drain_poison_handover(ctx: EngineContext, tenant_id: UUID, version_id: UUID) -> bool:
